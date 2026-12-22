@@ -8,6 +8,7 @@ import { allowHidDevice, isAppPage, pickHidDevice } from "./device-policy.ts";
 import { createPhotoService } from "./photo-service.ts";
 import { createProfileLibrary } from "./profile-library.ts";
 import { readSettings, writeSafely } from "./settings-file.ts";
+import { createCameraList, windowsDevices } from "./windows-cameras.ts";
 import { createUnblock } from "./sound/unblock.ts";
 import { createSoundService } from "./sound/service.ts";
 import { createUpdater } from "./updater.ts";
@@ -255,6 +256,8 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("profiles:save", (_e, profile, over) => library.save(profile, over));
     ipcMain.handle("profiles:remove", (_e, id) => library.remove(id));
     ipcMain.handle("settings:get", () => settingsView());
+    const cameras = createCameraList(() => (process.platform === "win32" ? windowsDevices() : Promise.reject(new Error("only on Windows"))), (t) => console.error(t));
+    ipcMain.handle("cameras:list", () => cameras());
     ipcMain.handle("cameras:get", () => settings.cameras);
     ipcMain.handle("cameras:set", (_e, name, values) => save({ camera: { name, values } }));
     ipcMain.handle("settings:save", (_e, change) => {

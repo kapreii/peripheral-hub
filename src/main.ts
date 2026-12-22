@@ -679,7 +679,8 @@ root.addEventListener("click", async (e) => {
   const action = target.dataset.action;
   if (action !== "remap-restore") kbUi.confirmRestore = false;
   if (action && /^(snd|flt)-/.test(action)) return void await sounds.click(action, target.dataset);
-  if (action && (await cams.click(action, target.dataset) || await pads.click(action, target.dataset))) return;
+  if (action?.startsWith("cam-")) return void await cams.click(action, target.dataset);
+  if (action?.startsWith("pad-")) return void await pads.click(action, target.dataset);
   const confirmed = kbUi.confirmImport;
   kbUi.confirmCopy = null; kbUi.confirmImport = null; kbUi.confirmLight = false; kbUi.confirmDelete = false;
   kbUi.confirmSave = null; kbUi.confirmLoad = null; kbUi.confirmForget = null;
@@ -950,7 +951,9 @@ root.addEventListener("change", async (e) => {
     if (lastInput === "pointer") el.blur(); // or the next key you test would pick another entry
   }
   if (!edit) return;
-  if (await sounds.change(edit, el) || await cams.change(edit, el) || await pads.change(edit, el)) return;
+  if (/^(snd|hs|flt)-/.test(edit)) return void await sounds.change(edit, el);
+  if (edit.startsWith("cam-")) return void await cams.change(edit, el);
+  if (edit.startsWith("pad-")) return void await pads.change(edit, el);
   const value = Number(el.value || NaN), checked = (el as HTMLInputElement).checked ?? false;
   const keys = [...kbUi.selection];
   /** Checks, keeps the new value on screen while it saves, then queues the write. */

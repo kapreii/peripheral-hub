@@ -587,7 +587,7 @@ describe("firmware wording", () => {
 });
 
 describe("cameras and controllers", () => {
-  const model = { webhid: true, view: "home", keyboard: null, mouse: null, cameras: [{ id: "c1", name: "HD Pro Webcam C920", usb: null }], pads: [{ id: "054c:0ce6", brand: "PlayStation", name: "DualSense Wireless Controller", vendorId: 0x054c, productId: 0x0ce6 }] } as unknown as HubModel;
+  const model = { webhid: true, view: "home", keyboard: null, mouse: null, cameras: [{ id: "c1", name: "HD Pro Webcam C920", usb: null, nth: 0 }], pads: [{ id: "054c:0ce6", brand: "PlayStation", name: "DualSense Wireless Controller", vendorId: 0x054c, productId: 0x0ce6 }] } as unknown as HubModel;
   const page = (over: object = {}) => { const d = document.createElement("div"); d.innerHTML = render({ ...model, ...over }); return d; };
   test("lie with the other gear and are in the sidebar", () => {
     const d = page(); expect([...d.querySelectorAll(".other-list .other")].map((e) => e.textContent!.replace(/\s+/g, " ").trim())).toEqual(["HD Pro Webcam C920Camera", "PlayStation DualSense Wireless ControllerController"]);

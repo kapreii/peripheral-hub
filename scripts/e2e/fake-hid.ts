@@ -198,7 +198,7 @@ window.hub = {
     },
   },
   filters: { get: async () => structuredClone(filterState), set: async (c) => { filterState = { ...filterState, ...structuredClone(c) }; if (!filterState.filters.on) filterState.state = null; else if (!filterState.state) { filterState.state = { state: "starting" }; setTimeout(() => { filterState.state = { state: "running" }; tellState(filterState.state); }, 300); } return structuredClone(filterState); }, onState: (run) => { tellState = run; }, onMeters: (run) => { tellMeters = run; } },
-  cameras: { get: async () => structuredClone(keptCameras), set: async (name, v) => { if (v) keptCameras[name] = v; else delete keptCameras[name]; } },
+  cameras: { list: async () => (query.has("gear") ? [{ name: "HD Pro Webcam C920", usb: { vendorId: 0x046d, productId: 0x082d } }] : []), get: async () => structuredClone(keptCameras), set: async (name, v) => { if (v) keptCameras[name] = v; else delete keptCameras[name]; } },
   latestWootingFirmware: async () => ({ firmware: "2.14.0", wootility: "5.4.2", url: "https://wooting.io/wootility/changelogs/5.4.2", error: null }) as never,
   listDevices: async () => query.has("only") ? [] : [
     hidInterface(0x31e3, 0x1310, 6, "Wooting", "Wooting 60HE (ARM)"), hidInterface(0x33e4, 0x4719, 2, "G-Wolves", "Lycan"),

@@ -1,10 +1,11 @@
 // Everything the camera screen does. The camera is only opened by a press on its button, and let go of with the screen.
 import { cameraControls, cameraFrom, constraintFor, modesOf, sizesOf, type CameraControl, type CameraMode, type Capabilities, type Range, type Settings } from "./cameras.ts";
 
-export interface Camera { id: string; name: string; usb: { vendorId: number; productId: number } | null }
+type Usb = { vendorId: number; productId: number } | null;
+export interface Camera { id: string; name: string; usb: Usb; /** Which one, when several of the same model are plugged in. */ nth: number }
 export type CameraValues = Record<string, number | string>;
 /** Settings of cameras, kept in the hub by the camera's name. */
-export interface CameraBridge { get(): Promise<Record<string, CameraValues>>; set(name: string, values: CameraValues | null): Promise<void> }
+export interface CameraBridge { /** What Windows has, without waking the browser's own camera processes. */ list(): Promise<{ name: string; usb: Usb }[]>; get(): Promise<Record<string, CameraValues>>; set(name: string, values: CameraValues | null): Promise<void> }
 export interface CameraView {
   camera: Camera; state: "closed" | "opening" | "open"; error: string | null;
   controls: CameraControl[]; modes: CameraMode[]; sizes: [number, number][]; rates: number[];
@@ -13,7 +14,17 @@ export interface CameraView {
 }
 interface Parts { media?: MediaDevices; bridge?: CameraBridge; root: HTMLElement; draw(): void; say(text: string): void; problem(text: string): void; log(text: string): void; wait?(ms: number): Promise<void> }
 
-export const camerasFrom = (all: readonly MediaDeviceInfo[]): Camera[] => all.filter((d) => d.kind === "videoinput" && d.deviceId && d.label).flatMap((d) => { const { name, usb, virtual } = cameraFrom(d.label); return virtual ? [] : [{ id: d.deviceId, name, usb }]; });
+const hex4 = (n: number) => n.toString(16).padStart(4, "0"), usbId = (u: Usb) => (u ? `${hex4(u.vendorId)}:${hex4(u.productId)}` : "");
+export function camerasFrom(found: readonly { name: string; usb: Usb }[]): Camera[] {
+  const count = new Map<string, number>();
+  return found.filter((c) => c.usb || !cameraFrom(c.name).virtual).map(({ name, usb }) => { const id = `${name}|${usbId(usb)}`, nth = count.get(id) ?? 0; count.set(id, nth + 1); return { id: nth ? `${id}|${nth + 1}` : id, name, usb, nth }; });
+}
+/** The same camera as the browser numbers it. */
+function browserCamera(c: Camera, all: readonly MediaDeviceInfo[]): string | null {
+  const seen = all.filter((d) => d.kind === "videoinput" && d.deviceId).map((d) => ({ id: d.deviceId, ...cameraFrom(d.label) })), usb = usbId(c.usb);
+  const same = seen.filter((d) => d.name === c.name && usbId(d.usb) === usb), alike = same.length ? same : usb ? seen.filter((d) => usbId(d.usb) === usb) : seen.filter((d) => d.name === c.name);
+  return (alike[c.nth] ?? alike[0])?.id ?? null;
+}
 
 const WHY: Record<string, string> = {
   NotAllowedError: "Windows doesn't let programs use the camera. Turn it on in Windows Settings > Privacy & security > Camera.",
@@ -30,7 +41,7 @@ export function createCameraScreen({ media, bridge, root, draw, say, problem, lo
   const values = (): CameraValues => { const c = caps(), s = now(); return Object.fromEntries([...modesOf(c, s).map((m) => m.id), ...cameraControls(c, s).map((x) => x.id)].flatMap((id) => (s[id] === undefined ? [] : [[id, s[id]!]]))); };
 
   async function refresh() {
-    const next = camerasFrom(await media?.enumerateDevices().catch(() => []) ?? []);
+    const next = camerasFrom(await bridge?.list().catch(() => []) ?? []);
     if (JSON.stringify(next) === JSON.stringify(cameras)) return; cameras = next; draw();
   }
   function look() {
@@ -47,8 +58,9 @@ export function createCameraScreen({ media, bridge, root, draw, say, problem, lo
   async function start() {
     const v = view; if (!v || !media) return; stop(); const mine = turn; Object.assign(v, { state: "opening", error: null }); draw();
     try {
+      const id = browserCamera(v.camera, await media.enumerateDevices()); if (!id) throw Object.assign(new Error("not found"), { name: "NotFoundError" });
       // Asking for zoom, pan and tilt is what makes a browser hand them out at all.
-      const stream = await media.getUserMedia({ video: { deviceId: { exact: v.camera.id }, width: { ideal: 1280 }, height: { ideal: 720 }, pan: true, tilt: true, zoom: true } as MediaTrackConstraints });
+      const stream = await media.getUserMedia({ video: { deviceId: { exact: id }, width: { ideal: 1280 }, height: { ideal: 720 }, pan: true, tilt: true, zoom: true } as MediaTrackConstraints });
       if (mine !== turn || view !== v) return stream.getTracks().forEach((t) => t.stop());
       track = stream.getVideoTracks()[0]; const t = track;
       t.onended = () => { if (track !== t || view !== v) return; stop(); Object.assign(v, { state: "closed", error: "The picture stopped. Was the camera unplugged?", controls: [], modes: [] }); draw(); };

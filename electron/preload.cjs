@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("hub", {
     onMeters: (run) => { ipcRenderer.on("filters:meters", (_e, m) => run(m)); },
   },
   cameras: {
+    list: () => ipcRenderer.invoke("cameras:list"),
     get: () => ipcRenderer.invoke("cameras:get"),
     set: (name, values) => ipcRenderer.invoke("cameras:set", name, values),
   },

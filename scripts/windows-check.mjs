@@ -34,7 +34,7 @@ const errors = []; p.on("pageerror", (e) => errors.push(e.message));
 check("opens its window", (await p.$eval(".brand", (e) => e.textContent)) === "Peripheral Hub");
 await wait(3000);
 check("asks Windows for its devices", Array.isArray(await p.evaluate(() => window.hub.listDevices())), JSON.stringify(await p.evaluate(() => window.hub.listDevices().then((d) => d.length))));
-const parts = running(); check("runs as 3 processes, not 4", parts === 3, `${parts}`);
+const parts = running(); check("runs as 3 processes, not 4", parts === 3, `${parts}`); check("asks Windows for cameras", Array.isArray(await p.evaluate(() => window.hub.cameras.list())));
 const use = ps(`$p = Get-Process -Name 'Peripheral Hub'; '{0} processes, {1:N0} MB' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`); console.log("NOTE", use);
 const cpu = () => Number(ps(`(Get-Process -Name 'Peripheral Hub' | Measure-Object CPU -Sum).Sum`).replace(",", ".")); const c0 = cpu(); await wait(8000); console.log("NOTE processor while idle:", (((cpu() - c0) / 8) * 100).toFixed(1), "% of one core");
 await p.screenshot({ path: "windows.png" }).catch(() => {});
@@ -73,7 +73,9 @@ start(); p = await page(); check("starting it again brings the window back", !!p
     }
     check("sound: the filters start", !!(await until(async () => (await state())?.state === "running", 25_000)), JSON.stringify(await state())); console.log("NOTE", ps(`$p = Get-Process -Name 'Peripheral Hub'; '{0} processes, {1:N0} MB with the filters on' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`));
     const peak = async (ms) => { await p.evaluate(() => { window.__m.length = 0; }); await wait(ms); return p.evaluate(() => [Math.max(-120, ...window.__m.map((m) => m.input)), Math.max(-120, ...window.__m.map((m) => m.output)), window.__m.length]); };
-    const still = await peak(1500), beep = `[console]::beep(600, 1500)`; spawn("powershell", ["-NoProfile", "-Command", beep], { stdio: "ignore" }).on("error", () => {}); const loud = await peak(3500);
+    const still = await peak(1500);
+    // Another program's sound, as Windows sees it: a tone into the cable's other end.
+    console.log("NOTE tone:", await p.evaluate(async () => { const o = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audiooutput" && /CABLE Input/.test(d.label) && !["default", "communications"].includes(d.deviceId)); if (!o) return "no output"; const c = new AudioContext({ sinkId: o.deviceId }), t = c.createOscillator(), g = c.createGain(); g.gain.value = 0.3; t.frequency.value = 600; t.connect(g).connect(c.destination); t.start(); t.stop(c.currentTime + 2.5); setTimeout(() => c.close(), 4000); await c.resume(); return `${o.label}, ${c.state}`; }).catch((e) => e.message)); const loud = await peak(3000);
     check("sound: a tone goes through the filters", loud[0] > -50 && loud[1] < loud[0] - 6 && loud[1] > loud[0] - 20 && loud[2] > 10, `quiet ${still.map((x) => x.toFixed(0))}, tone ${loud.map((x) => x.toFixed(0))}`);
     await p.evaluate(() => window.close()); await gone(); await wait(2500); const c1 = cpu(); await wait(5000); console.log("NOTE in the tray with the filters on:", running(), "processes,", (((cpu() - c1) / 5) * 100).toFixed(1), "% of one core"); check("sound: the filters go on in the tray", running() > 2, `${running()} processes`);
     start(); p = await page(); check("sound: and still run when the window is back", (await p.evaluate(() => window.hub.filters.get())).state?.state === "running");

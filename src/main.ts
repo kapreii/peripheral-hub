@@ -1013,6 +1013,7 @@ function diagnosticsText() {
     `Peripheral Hub ${pkg.version}`,
     `Keyboard: ${kb?.name ?? "none"}, firmware ${kb?.status?.firmwareVersion ?? "?"}, active profile slot ${kb?.data?.activeProfile ?? "?"} (0-based)`,
     `Mouse: ${model.mouse?.name ?? "none"}${mouseHandle ? `, through ${mouseHandle.productId === 0x3854 ? "its receiver" : "its cable"}` : ""}${(lastFound.mouse?.ways.length ?? 0) > 1 ? " (both are plugged in)" : ""}`,
+    `Sound: ${sounds.gear.map((g) => `${g.brand} ${g.name} (${g.mics.length} in, ${g.outs.length} out${g.usb ? `, ${g.usb.vendorId.toString(16).padStart(4, "0")}:${g.usb.productId.toString(16).padStart(4, "0")}` : ""})`).join(", ") || "none"}`,
   ]);
 }
 root.addEventListener("toggle", (e) => {

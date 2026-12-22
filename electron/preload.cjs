@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld("hub", {
   },
   sound: {
     list: () => ipcRenderer.invoke("sound:list"),
+    trouble: () => ipcRenderer.invoke("sound:trouble"),
     change: (id, change) => ipcRenderer.invoke("sound:change", id, change),
     formats: (id, channels) => ipcRenderer.invoke("sound:formats", id, channels),
   },

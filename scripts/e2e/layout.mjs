@@ -42,7 +42,7 @@ for (const [w, h] of WINDOWS) {
   const pg = await b.newPage(); await pg.setViewport({ width: w, height: h });
   for (const size of SIZES) {
     await pg.goto(URL_ + "?_"); await pg.evaluate((size) => localStorage.setItem("look", JSON.stringify({ textSize: size, mat: "custom" })), size);
-    await pg.goto(URL_ + "?" + size); await wait(1900);
+    await pg.goto(URL_ + "?cable&" + size); await wait(1900);
     const at = async (where) => { await wait(60); looked++; for (const problem of await pg.evaluate(look)) { const k = `${where}: ${problem}`; found.set(k, [...(found.get(k) ?? []), `${size}% ${w}x${h}`]); } };
     const go = (sel) => pg.evaluate((sel) => document.querySelector(sel).click(), sel);
     await at("home");
@@ -51,6 +51,7 @@ for (const [w, h] of WINDOWS) {
     await go('[data-action="open-keyboard"]'); await wait(150);
     for (const t of tabs) { await go(`[data-tab="${t}"]`); if (t !== "remap" && t !== "profiles" && t !== "gamepad") await go('[data-action="select-all"]').catch(() => {}); await at(`keyboard, ${t}`); }
     await go('[data-action="open-other"]'); await wait(700); await at("another brand");
+    for (const [i, name] of ["microphone", "headset", "PC sound"].entries()) { await pg.evaluate((i) => document.querySelectorAll('.nav[data-action="open-sound"]')[i].click(), i); await wait(450); await pg.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; })); await at(name); if (!i) { await go('[data-preset="stream"]'); await wait(150); await at("microphone, every filter open"); } }
     await go('[data-action="rail"]'); await wait(350); await at("menu toggled");
   }
   await pg.close();

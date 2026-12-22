@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0 (2026-12-22)
+
+- **Microphones, headsets, speakers and audio interfaces** of any brand: level, mute, left and right, quality, Windows' own effects, the default for everything or for calls, a live level and a test sound. A microphone with a headphone jack is one device, not two
+- **HyperX Cloud Alpha Wireless:** battery (live), sidetone and its level, mute, when it turns itself off, and spoken messages. Kept in the headset and read back after each change
+- **Voice filters** for any microphone: noise removal, rumble filter, noise gate, 5-band equalizer, de-esser, compressor and limiter, with four starting points. Record six seconds and switch between with and without while it plays
+- The filters can go to a virtual cable, so Discord, OBS and games hear them, and keep running while the hub is in the tray
+- The microphone is only opened when you press a button for it or have the filters on, and nothing is sent or kept
+
 ## 0.11.1 (2026-12-22)
 
 - Fixed: cards, the sidebar and screens jumped instead of gliding on computers where Windows' animation effects are off. The hub's own "No movement" switch decides now

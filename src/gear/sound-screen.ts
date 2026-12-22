@@ -11,7 +11,7 @@ import { CloudAlpha, isCloudAlpha, type CloudAlphaChange, type CloudAlphaState }
 import { batteryText, type SoundView } from "../ui/sound-view.ts";
 import { gearFrom, type SoundGear } from "./catalog.ts";
 
-export interface SoundBridge { list(): Promise<SoundDevice[]>; change(id: string, change: SoundChange): Promise<SoundAnswer>; formats(id: string, channels: number): Promise<SoundFormat[]> }
+export interface SoundBridge { list(): Promise<SoundDevice[]>; /** Why the list is empty. */ trouble?(): Promise<string | null>; change(id: string, change: SoundChange): Promise<SoundAnswer>; formats(id: string, channels: number): Promise<SoundFormat[]> }
 export type FiltersView = SoundSettings & { state: EngineState | null };
 export interface FiltersBridge { get(): Promise<FiltersView>; set(change: Partial<SoundSettings>): Promise<FiltersView>; onState(run: (s: EngineState | null) => void): void; onMeters(run: (m: Meters) => void): void }
 interface Parts { sound?: SoundBridge; filters?: FiltersBridge; root: HTMLElement; draw(): void; say(text: string): void; problem(text: string): void; isOpen(): boolean; log(text: string): void }
@@ -38,6 +38,7 @@ export function createSoundScreen({ sound, filters, root, draw, say, problem, is
   async function refresh(): Promise<void> {
     if (!sound) return;
     if (use(await sound.list().catch(() => []))) draw();
+    if (!gear.length) { const why = await sound.trouble?.().catch(() => null); if (why) log(`sound: ${why}`); }
     await findHeadset();
   }
 

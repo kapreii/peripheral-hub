@@ -264,6 +264,7 @@ if (!app.requestSingleInstanceLock()) {
 
     const sound = createSoundService(() => (process.platform === "win32" ? import("./sound/windows-sound.ts") : Promise.reject(new Error("only on Windows"))));
     ipcMain.handle("sound:list", () => sound.list());
+    ipcMain.handle("sound:trouble", () => sound.trouble());
     ipcMain.handle("sound:change", (_e, id, change) => sound.change(id, change));
     ipcMain.handle("sound:formats", (_e, id, channels) => sound.formats(id, channels));
     ipcMain.handle("filters:get", () => filtersView());

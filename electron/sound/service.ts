@@ -19,9 +19,11 @@ function isChange(c: unknown): c is SoundChange {
 
 /** `load` brings in the part that talks to Windows, the first time it is needed. */
 export function createSoundService(load: () => Promise<Windows>) {
-  const list = async (): Promise<SoundDevice[]> => { try { return (await load()).listSound(); } catch (e) { console.error("sound:", (e as Error).message); return []; } };
+  let trouble: string | null = null;
+  const list = async (): Promise<SoundDevice[]> => { try { const all = (await load()).listSound(); trouble = null; return all; } catch (e) { trouble = (e as Error).message; return []; } };
   return {
     list,
+    /** Why the list is empty, for the diagnostics. */ trouble: () => trouble,
     async change(id: unknown, change: unknown): Promise<SoundAnswer> {
       const before = await list();
       if (!isChange(change)) return { devices: before, error: "The hub can't change that." };

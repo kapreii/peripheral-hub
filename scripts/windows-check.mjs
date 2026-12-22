@@ -53,7 +53,7 @@ start(); p = await page(); check("starting it again brings the window back", !!p
 
 // Sound, with a virtual cable standing in for microphone and speakers (build.yml installs it).
 { const ends = await p.evaluate(() => window.hub.sound.list()), mic = ends.find((e) => e.flow === "in" && /cable/i.test(e.device)), out = ends.find((e) => e.flow === "out" && /cable/i.test(e.device) && !/16/.test(e.part));
-  if (!mic || !out) check("sound: finds the virtual cable", false, JSON.stringify(ends.map((e) => [e.flow, e.part, e.device])));
+  if (!mic || !out) check("sound: finds the virtual cable", false, `${JSON.stringify(ends.map((e) => [e.flow, e.part, e.device]))} ${await p.evaluate(() => window.hub.sound.trouble())}`);
   else {
     check("sound: finds microphones and outputs", true, `${mic.part}, ${out.part}`);
     const a = await p.evaluate((id) => window.hub.sound.change(id, { volume: 0.42 }), mic.id), at = a.devices.find((e) => e.id === mic.id); check("sound: changes a microphone's level", a.error === null && Math.abs(at.volume - 0.42) < 0.01, `${at.volume}`); await p.evaluate((id) => window.hub.sound.change(id, { volume: 1 }), mic.id);

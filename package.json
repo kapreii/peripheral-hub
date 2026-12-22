@@ -106,6 +106,8 @@
     "publish": null
   },
   "dependencies": {
+    "@elgato-stream-deck/core": "^7.9.0",
+    "eventemitter3": "^5.0.4",
     "koffi": "3.5.1",
     "node-hid": "^3.5.0"
   },

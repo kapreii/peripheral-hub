@@ -66,6 +66,10 @@ describe("Tachyon", () => {
     const on = { ...status, analogProfile: { actuationMm: 4, profileFields: [{ field: 3, value: 0 }, { field: 5, value: 1 }] } };
     expect(keyboardData({ status: on as never }).tachyon).toBe(true);
   });
+  test("the flag with a mode of 0 is off, as the keyboard runs it; a mode above 0 is on", () => {
+    const read = (mode: number) => keyboardData({ status: { ...status, analogProfile: { actuationMm: 4, profileFields: [{ field: 5, value: 1 }, { field: 9, value: mode }] } } as never }).tachyon;
+    expect([read(0), read(1), read(3)]).toEqual([false, true, true]);
+  });
   test("an absent field 5 is off (protobuf leaves out false)", () => {
     expect(keyboardData({ status: status as never }).tachyon).toBe(false);
   });

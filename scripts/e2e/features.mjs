@@ -97,7 +97,7 @@ try {
   await click('label.toggle:has([data-edit="tachyon"])'); await saved();
 
   // ---- what the keyboard runs, next to what its profile holds
-  const runs = () => pg.evaluate(() => { const b = __board.running(0x27), r = __board.running(0x32), bytes = [...b].join(); return { tachyon: bytes.includes(",40,1"), light2: r[2] === 8 ? (r[3] & 127) | (r[3] > 127 ? r[4] << 7 : 0) : 0, counter: __board.counters[__board.active] }; });
+  const runs = () => pg.evaluate(() => { const b = __board.running(0x27), r = __board.running(0x32), bytes = [...b].join(); return { tachyon: bytes.includes(",40,1,48,2,56,1,72,1"), light2: r[2] === 8 ? (r[3] & 127) | (r[3] > 127 ? r[4] << 7 : 0) : 0, counter: __board.counters[__board.active] }; });
   const c0 = (await runs()).counter;
   await click('label.toggle:has([data-edit="tachyon"])'); await saved();
   { const r = await runs(); check("Tachyon is running, not just saved, with the light at 70 %", r.tachyon && r.light2 === 179 && r.counter > c0, JSON.stringify(r)); }
@@ -268,6 +268,11 @@ try {
   await open("?only&update"); await cog(); await click('[data-action="update-check"]'); await pg.waitForSelector('[data-action="update-install"]'); const told = await pg.$eval("[data-updates]", (e) => e.textContent);
   await click('[data-action="update-install"]'); await pg.waitForSelector("[data-updates] progress"); await pg.waitForSelector("[data-updates] .warn");
   check("an update is offered, shows its progress, and a damaged one is refused", /9\.9\.9/.test(told) && /Something new/.test(told) && /damaged/.test(await pg.$eval("[data-updates]", (e) => e.textContent)));
+  // ---- a keyboard an older hub left with Tachyon's flag on and its mode off
+  await open("?onlyflag"); await click('[data-action="open-keyboard"]'); await pg.waitForSelector('[data-edit="tachyon"]');
+  check("Tachyon shows as off when the keyboard doesn't run it, and nothing is reported as wrong", (await val('[data-edit="tachyon"]')) === false && (await pg.$('[data-action="use-saved"]')) === null);
+  await click('label.toggle:has([data-edit="tachyon"])');
+  { const ok = await saved(), r = await runs(); check("switching it on makes the keyboard run it", ok === true && r.tachyon && (await pg.$('[data-action="use-saved"]')) === null, `${ok} ${JSON.stringify(r)}`); }
   // ---- only devices of other brands
   await pg.goto(URL_ + "?brands"); await pg.waitForSelector('[data-tile="mouse"] .open');
   check("other brands lie on the desk themselves", /Razer DeathAdder/.test(await pg.$eval('[data-tile="mouse"]', (e) => e.textContent)) && /Keychron Q1 HE/.test(await pg.$eval('[data-tile="keyboard"]', (e) => e.textContent)) && (await pg.$(".other:not(.gear)")) === null);

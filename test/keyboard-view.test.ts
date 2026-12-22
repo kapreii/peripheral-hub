@@ -284,6 +284,12 @@ describe("a keyboard that isn't running its saved profile", () => {
     show(data({ running: null }), ui());
     expect(q('[data-action="use-saved"]')).toBeNull();
   });
+  test("names only what is different, so lights that are off on purpose aren't blamed", () => {
+    const says = (running: { tachyon: boolean | null; brightness: number | null }) => { show(data({ running }), ui()); return q(".kb-main > .ask p")!.textContent; };
+    expect(says({ tachyon: false, brightness: null })).toBe("Right now it runs with Tachyon mode off.");
+    expect(says({ tachyon: null, brightness: 40 })).toBe("Right now it runs with the lights at 40 %.");
+    expect(says({ tachyon: null, brightness: null })).toBe("Right now it runs with other actuation or Rapid Trigger settings.");
+  });
 });
 
 describe("adding and deleting profiles", () => {

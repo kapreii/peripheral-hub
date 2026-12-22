@@ -98,12 +98,13 @@ describe("per-key Rapid Trigger", () => {
 const base = (...kbase: number[]) => Uint8Array.from([0x0a, kbase.length, ...kbase, 0x10, 0x07]);
 
 describe("profile base and Tachyon", () => {
-  test("turning Tachyon on patches only KBase field 5 and keeps unknown fields", async () => {
+  test("turning Tachyon on keeps unknown fields, and adds no mode to firmware that doesn't have one", async () => {
     const board = new FakeWooting();
     board.set(0x27, 0, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x00, 0x60, 0x09));
     await new WootingOps(board, 0).setBase({ tachyon: true });
     const body = board.get(0x27, 0)!;
     expect(getVarint(getBytes(body, 1)!, 5)).toBe(1);
+    expect(getVarint(getBytes(body, 1)!, 9)).toBeNull();
     expect(getVarint(getBytes(body, 1)!, 12)).toBe(9); // unknown field survives
     expect(getVarint(body, 2)).toBe(7);
     expect(board.outputs[0]).toMatchObject({ command: 0x11, profile: 0, save: true });
@@ -217,10 +218,12 @@ describe("the keyboard runs what was saved", () => {
     const board = lit(), ops = new WootingOps(board, 0);
     expect(await ops.runningDiffers()).toBeNull();
     board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]);
-    expect(await ops.runningDiffers()).toEqual({ tachyon: false, brightness: 0 });
+    expect(await ops.runningDiffers()).toEqual({ tachyon: null, brightness: 0 }); // null: the same as saved
     board.run(0x32, board.get(0x32, 0)!);
     board.run(0x27, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x01));
-    expect(await ops.runningDiffers()).toEqual({ tachyon: true, brightness: 100 });
+    expect(await ops.runningDiffers()).toEqual({ tachyon: true, brightness: null });
+    board.run(0x27, base(0x08, 0xb4, 0x86, 0x01, 0x18, 0x01, 0x28, 0x00));
+    expect(await ops.runningDiffers()).toEqual({ tachyon: null, brightness: null });
   });
   test("what the keyboard runs can be kept: it is saved into the profile, and the rest of the profile stays", async () => {
     const board = lit(0, 255), ops = new WootingOps(board, 0);
@@ -282,6 +285,44 @@ describe("Tachyon and the lights, as in Wootility", () => {
     await ops.commit(() => ops.useSaved());
     expect(brightnessOf(board.running(0x32))).toBe(179);
     expect(getVarint(getBytes(board.running(0x27)!, 1)!, 5)).toBe(1);
+  });
+});
+
+describe("Tachyon is a flag and a mode", () => {
+  // The profile block of the 60HE this went wrong on (firmware 2.14.2): flag on, mode off, lights off.
+  const real = (flag: number, mode: number) => Uint8Array.from([10, 20, 8, 179, 134, 1, 16, 1, 24, 0, 32, 205, 137, 1, 40, flag, 48, 2, 56, 1, 72, mode]);
+  const stored = (body: Uint8Array | null) => [5, 9].map((f) => getVarint(getBytes(body!, 1)!, f));
+  const board60 = (flag: number, mode: number, brightness = 0) => { const board = lit(0, brightness); board.set(0x27, 0, real(flag, mode)); return board; };
+
+  test("turning it on sets both, so the keyboard really runs it", async () => {
+    const board = board60(0, 0), ops = new WootingOps(board, 0);
+    expect(await ops.commit(() => ops.setTachyon(true))).toMatchObject({ running: true });
+    expect([stored(board.get(0x27, 0)), stored(board.running(0x27))]).toEqual([[1, 1], [1, 1]]);
+  });
+  test("turning it off clears both", async () => {
+    const board = board60(1, 1), ops = new WootingOps(board, 0);
+    expect(await ops.commit(() => ops.setTachyon(false))).toMatchObject({ running: true });
+    expect([stored(board.get(0x27, 0)), stored(board.running(0x27))]).toEqual([[0, 0], [0, 0]]);
+  });
+  test("a keyboard left with only the flag by an older hub works again after switching it on once", async () => {
+    const board = board60(1, 0), ops = new WootingOps(board, 0);
+    expect(stored(board.running(0x27))).toEqual([0, 0]);
+    expect(await ops.commit(() => ops.setTachyon(true))).toMatchObject({ running: true });
+    expect(stored(board.running(0x27))).toEqual([1, 1]);
+  });
+  test("the flag alone is not Tachyon: saved and running are the same then, and nothing is reported", async () => {
+    expect(await new WootingOps(board60(1, 0), 0).runningDiffers()).toBeNull();
+  });
+  test("a special mode another program chose stays", async () => {
+    const board = board60(1, 3), ops = new WootingOps(board, 0);
+    await ops.commit(() => ops.setTachyon(true));
+    expect(stored(board.get(0x27, 0))).toEqual([1, 3]);
+  });
+  test("keeping what runs keeps the mode with it", async () => {
+    const board = board60(0, 0), ops = new WootingOps(board, 0);
+    board.run(0x27, real(1, 1));
+    await ops.commit(() => ops.keepRunning());
+    expect(stored(board.get(0x27, 0))).toEqual([1, 1]);
   });
 });
 

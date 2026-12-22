@@ -6,11 +6,20 @@
 // Like the 60HE this was checked against (firmware 2.14.2), it holds every setting twice: the saved profile
 // (selector 0-3) and the copy it is running (selector 0xFFFF). A write with the save flag changes only the saved
 // one, an RGB write without it only the running one; 0x08 saves the running lights, 0x26 loads the saved profile.
+//
+// Tachyon is stored twice: a flag (KBase field 5) and, on newer firmware, a mode (field 9, 0 = off). When it loads a
+// profile the board follows the mode, so "flag on, mode off" runs with Tachyon off. Read from the real 60HE.
 import type { WootingIo } from "../../src/drivers/wooting/ops.ts";
+import { getBytes, getVarint, setBytes, setVarint } from "../../src/drivers/wooting/proto.ts";
 
 const WRITE_TO_READ: Record<number, number> = { 0x15: 0x31, 0x1d: 0x3d, 0x11: 0x27, 0x16: 0x32, 0x18: 0x34, 0x0e: 0x23, 0x0f: 0x24, 0x17: 0x33, 0x1a: 0x37, 0x12: 0x28, 0x13: 0x29 };
 
 const RGB_READS = [0x32, 0x23, 0x24];
+/** What the board runs after loading a block. */
+function loaded(read: number, body: Uint8Array | null) {
+  const kbase = read === 0x27 && body ? getBytes(body, 1) : null;
+  return body && kbase && getVarint(kbase, 5) === 1 && getVarint(kbase, 9) === 0 ? setBytes(body, 1, setVarint(kbase, 5, 0)) : body;
+}
 /** Reads a 60HE answers for an empty slot too, with nothing in it; it refuses commands it doesn't know. */
 const BLOCKS = [0x23, 0x24, 0x27, 0x28, 0x29, 0x31, 0x32, 0x34, 0x37, 0x3d];
 
@@ -60,7 +69,7 @@ export class FakeWooting implements WootingIo {
 
   /** What the keyboard is doing right now, whatever its profile holds. */
   running(command: number) {
-    return this.live.get(command) ?? this.get(command, this.active);
+    return this.live.get(command) ?? loaded(command, this.get(command, this.active));
   }
   /** Changes only the running copy, like the brightness and Tachyon keys on the keyboard itself. */
   run(command: number, body: Uint8Array | number[]) {
@@ -88,7 +97,7 @@ export class FakeWooting implements WootingIo {
     if (command === 0x17) {
       if (selector >= (this.count ?? 4)) return no;
       // What was running goes on until the reload.
-      if (selector !== this.active) for (const key of [...this.store.keys()]) { const [read, p] = key.split(":").map(Number); if (p === this.active && !this.live.has(read) && read !== 0x33) this.live.set(read, this.store.get(key)!); }
+      if (selector !== this.active) for (const key of [...this.store.keys()]) { const [read, p] = key.split(":").map(Number); if (p === this.active && !this.live.has(read) && read !== 0x33) this.live.set(read, loaded(read, this.store.get(key)!)!); }
       this.active = selector;
       return ok();
     }
@@ -155,7 +164,7 @@ export class FakeWooting implements WootingIo {
   private keep(read: number, profile: number, sent: Uint8Array) {
     const body = this.repack?.(read, sent) ?? sent;
     const old = this.get(read, profile);
-    if (profile === this.active && old && !this.live.has(read) && read !== 0x33) this.live.set(read, old);
+    if (profile === this.active && old && !this.live.has(read) && read !== 0x33) this.live.set(read, loaded(read, old)!);
     const key = `${read}:${profile}`;
     if (this.lag > 0) this.pending.push({ key, body, after: this.lag });
     else this.store.set(key, body);

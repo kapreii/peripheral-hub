@@ -22,7 +22,7 @@ import { decodeKeyMapping, encodeKeyMapping, frameProfileOutput, keymapWritePack
 import { WOOTING_NO_KEY } from "./keycodes.ts";
 import { WOOTING_60HE_LAYOUT } from "./layout.ts";
 import { getBytes, getVarint, protoFields, setBytes, setVarint } from "./proto.ts";
-import { rgbLayersFor } from "./keyboard-data.ts";
+import { rgbLayersFor, tachyonMode } from "./keyboard-data.ts";
 
 export interface WootingIo {
   /** Feature command with Wootility's parameter `selector | param1 << 16 | param2 << 24`; the raw reply or null. */
@@ -76,11 +76,17 @@ const frameOf = (command: number, body: Uint8Array) =>
   Uint8Array.from([0xd1, 0xda, command, 0x88, body.length & 0xff, body.length >> 8, ...body]);
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-/** The KBase fields the hub knows: actuation, Rapid Trigger on and sensitivity, Tachyon, tick rate. */
-const BASE_FIELDS = [1, 3, 4, 5, 6];
+/** The KBase fields the hub knows: actuation, Rapid Trigger on and sensitivity, Tachyon flag, tick rate, Tachyon mode. */
+const BASE_FIELDS = [1, 3, 4, 5, 6, 9];
+const tachyonOf = (kbase: Uint8Array) => tachyonMode((n) => getVarint(kbase, n));
+/** Both places Tachyon is stored in, as Wootility writes them. A keyboard without a mode doesn't get one. */
+function withTachyon(kbase: Uint8Array, on: boolean) {
+  const mode = getVarint(kbase, 9), flagged = setVarint(kbase, 5, on ? 1 : 0);
+  return mode === null ? flagged : setVarint(flagged, 9, on ? mode || 1 : 0);
+}
 
-/** What the keyboard is doing right now, where that isn't what its profile holds. */
-export interface RunningNow { tachyon: boolean; brightness: number | null }
+/** What the keyboard is doing right now, where that isn't what its profile holds; null for what is the same. */
+export interface RunningNow { tachyon: boolean | null; brightness: number | null }
 export interface BaseChanges { actuationMm?: number; rapidTriggerEnabled?: boolean; rapidTriggerSensitivityMm?: number; tachyon?: boolean; tickRate?: 0 | 1 | 2 }
 export interface GlobalSettings { dimMinutes: number | null; offMinutes: number | null; debounceFilter: boolean; invertNumLock: boolean }
 
@@ -211,11 +217,12 @@ export class WootingOps {
     const runs = getBytes((await running(CMD.base)) ?? new Uint8Array(), 1);
     if (!runs) return null;
     const { kbase } = await this.readBase();
-    const tachyon = getVarint(runs, 5) === 1;
+    const tachyon = tachyonOf(runs), sameTachyon = tachyon === tachyonOf(kbase);
     const light = (body: Uint8Array | null) => { const b = body && getBytes(body, 1); return b ? getVarint(b, 1) ?? 0 : null; };
     const now = light(await running(CMD.rgbCore)), saved = light(await this.body(CMD.rgbCore).catch(() => null));
-    const same = BASE_FIELDS.every((f) => (getVarint(runs, f) ?? 0) === (getVarint(kbase, f) ?? 0)) && (tachyon || now === null || saved === null || now === saved);
-    return same ? null : { tachyon, brightness: now === null ? null : Math.round((now / 255) * 100) };
+    const sameLight = tachyon > 0 || now === null || saved === null || now === saved;
+    const sameRest = BASE_FIELDS.every((f) => f === 5 || f === 9 || (getVarint(runs, f) ?? 0) === (getVarint(kbase, f) ?? 0));
+    return sameTachyon && sameLight && sameRest ? null : { tachyon: sameTachyon ? null : tachyon > 0, brightness: sameLight ? null : Math.round((now! / 255) * 100) };
   }
 
   /** The other way around: saves what the keyboard is running, such as a brightness set with its own keys. */
@@ -232,8 +239,7 @@ export class WootingOps {
 
   /** Prepares the saved profile for being loaded: switching to one with Tachyon on keeps to its brightness limit. */
   async useSaved() {
-    const now = await this.runningDiffers(), { kbase } = await this.readBase();
-    if (now && !now.tachyon && getVarint(kbase, 5) === 1) await this.limitLight();
+    if ((await this.runningDiffers())?.tachyon === false) await this.limitLight();
   }
 
   /** A complete, OK reply for one read command on this profile. Throws with the reason when there is none. */
@@ -384,8 +390,7 @@ export class WootingOps {
     let edited = Object.keys(analog).length ? patchWootingKeyboardBase(body, analog) : body;
     // Field 6 = tick rate of DKS and Mod Tap: 0 as fast as possible, 1 60 Hz, 2 30 Hz (Wootility DKSTickRate).
     if (tickRate !== undefined) edited = setBytes(edited, 1, setVarint(getBytes(edited, 1)!, 6, tickRate));
-    // KBase field 5 is Wootility's `tachyonModeEnabled` (bool).
-    if (tachyon !== undefined) edited = setBytes(edited, 1, setVarint(getBytes(edited, 1)!, 5, tachyon ? 1 : 0));
+    if (tachyon !== undefined) edited = setBytes(edited, 1, withTachyon(getBytes(edited, 1)!, tachyon));
     await this.writeBase(edited);
   }
 
@@ -617,7 +622,8 @@ const hasKeys = (layer: string | undefined) => !!layer && (decodeKeyMapping(unhe
 function cleanBlocks(b: ProfileBackup["blocks"]): ProfileBackup["blocks"] {
   const base = unhex(b.base), rgb = unhex(b.rgb);
   let kbase = getBytes(base, 1) ?? new Uint8Array();
-  for (const [field, value] of [[1, depthRaw(CLEAN_ACTUATION_MM)], [3, 0], [5, 0]]) kbase = setVarint(kbase, field, value);
+  for (const [field, value] of [[1, depthRaw(CLEAN_ACTUATION_MM)], [3, 0]]) kbase = setVarint(kbase, field, value);
+  kbase = withTachyon(kbase, false);
   const main = decodeKeyMapping(unhex(b.layers[0]))!.map((row) => [...row]);
   for (const k of WOOTING_60HE_LAYOUT.flat()) if (main[k.matrix >> 5]) main[k.matrix >> 5][k.matrix & 31] = k.defaultCode;
   return {

@@ -97,6 +97,7 @@
     "publish": null
   },
   "dependencies": {
+    "koffi": "3.5.1",
     "node-hid": "^3.5.0"
   },
   "repository": {

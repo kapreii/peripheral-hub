@@ -77,3 +77,18 @@ describe("the file survives a crash", () => {
     expect(readSettings(file)).toEqual(DEFAULTS);
   });
 });
+
+describe("cameras' settings kept in the hub", () => {
+  test("numbers and words by the camera's name; null forgets one", () => {
+    const one = merge(DEFAULTS, { camera: { name: "C920", values: { brightness: 128, focusMode: "manual", bad: { a: 1 }, nan: NaN } } });
+    expect(one.cameras).toEqual({ C920: { brightness: 128, focusMode: "manual" } });
+    expect(merge(one, { camera: { name: "C920", values: null } }).cameras).toEqual({});
+    expect(parse(JSON.stringify(one)).cameras).toEqual(one.cameras); // it is in the file, and comes back from it
+  });
+  test("nothing can fill the disk or reach into the object", () => {
+    let s = DEFAULTS; for (let i = 0; i < 60; i++) s = merge(s, { camera: { name: `cam ${i}`, values: { zoom: i } } });
+    expect(Object.keys(s.cameras)).toHaveLength(40); expect(s.cameras["cam 59"]).toEqual({ zoom: 59 });
+    expect(merge(DEFAULTS, { camera: { name: "x".repeat(400), values: { zoom: 1 } } }).cameras).toEqual({}); expect(merge(DEFAULTS, { cameras: "no" }).cameras).toEqual({});
+    expect(({} as Record<string, unknown>).zoom).toBeUndefined(); expect(Object.keys(merge(DEFAULTS, { camera: { name: "__proto__", values: { zoom: 1 } } }).cameras)).toEqual([]);
+  });
+});

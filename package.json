@@ -1,6 +1,6 @@
 {
   "name": "peripheral-hub",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
@@ -17,6 +17,7 @@
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
     "@openmouse/keyboard-protocol": "1.24.1",
     "@openmouse/protocol": "0.89.0",
+    "@sapphi-red/web-noise-suppressor": "0.4.2",
     "@types/node": "^26.6.12",
     "@types/pngjs": "^6.0.5",
     "@types/w3c-web-hid": "^1.0.7",
@@ -42,7 +43,14 @@
       "!node_modules/node-hid/{hidapi,src,hidapi-src,binding.gyp}",
       "!node_modules/node-hid/{hidapi,src}/**",
       "!node_modules/node-hid/prebuilds/**",
-      "node_modules/node-hid/prebuilds/HID-win32-x64/**"
+      "node_modules/node-hid/prebuilds/HID-win32-x64/**",
+      "!node_modules/koffi/{doc,vendor,lib}",
+      "!node_modules/koffi/{doc,vendor,lib}/**",
+      "!node_modules/koffi/src/koffi/CMakeLists.txt",
+      "!node_modules/koffi/src/koffi/src/**/*.{cc,hh,h,inc,S,asm}",
+      "!node_modules/koffi/{CHANGELOG.md,cnoke.cjs}",
+      "!node_modules/@koromix/**",
+      "node_modules/@koromix/koffi-win32-x64/**"
     ],
     "directories": {
       "output": "release"
@@ -78,7 +86,8 @@
       }
     ],
     "asarUnpack": [
-      "node_modules/node-hid/**"
+      "node_modules/node-hid/**",
+      "node_modules/@koromix/**"
     ],
     "npmRebuild": false,
     "electronLanguages": [
@@ -97,6 +106,7 @@
     "publish": null
   },
   "dependencies": {
+    "koffi": "3.5.1",
     "node-hid": "^3.5.0"
   },
   "repository": {

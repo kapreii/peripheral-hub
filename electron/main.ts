@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, Tray, systemPreferences } from "electron";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,12 +8,16 @@ import { allowHidDevice, isAppPage, pickHidDevice } from "./device-policy.ts";
 import { createPhotoService } from "./photo-service.ts";
 import { createProfileLibrary } from "./profile-library.ts";
 import { readSettings, writeSafely } from "./settings-file.ts";
+import { createCameraList, windowsDevices } from "./windows-cameras.ts";
+import { createUnblock } from "./sound/unblock.ts";
+import { createSoundService } from "./sound/service.ts";
 import { createUpdater } from "./updater.ts";
 import { createFirmwareService } from "../src/core/firmware-service.ts";
+import type { EngineConfig, EngineState } from "../src/engine.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-const APP_PAGE = pathToFileURL(join(here, "..", "dist", "index.html")).href;
+const APP_PAGE = pathToFileURL(join(here, "..", "dist", "index.html")).href, ENGINE_PAGE = pathToFileURL(join(here, "..", "dist", "engine.html")).href;
 /** Windows groups the taskbar button, the tray icon and the start entry under this name. */
 const APP_ID = "io.kaprei.peripheralhub";
 
@@ -122,6 +126,24 @@ const finishSaving = (w: BrowserWindow) => new Promise<void>((done) => {
   wc.send("hub:finish");
 });
 
+// ---- the voice filters: a page without a window, there only while they are switched on
+
+let engine: BrowserWindow | null = null, engineReady = false, engineState: EngineState | null = null;
+const filtersView = () => ({ ...settings.sound, state: engineState });
+function runFilters() {
+  const { filters, mic, out } = settings.sound, config: EngineConfig | null = filters.on && mic && out ? { filters, mic, out } : null;
+  if (!config) { engine?.destroy(); engine = null; engineState = null; engineReady = false; tellFilters(); return; }
+  if (engine) { if (engineReady) engine.webContents.send("engine:config", config); return; }
+  engineState = { state: "starting" };
+  const e = engine = new BrowserWindow({ show: false, width: 200, height: 200, skipTaskbar: true, webPreferences: { preload: join(here, "engine-preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false, autoplayPolicy: "no-user-gesture-required" } });
+  e.webContents.on("will-navigate", (event) => event.preventDefault());
+  e.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  e.webContents.on("render-process-gone", () => { if (engine === e) { engine = null; engineReady = false; e.destroy(); setTimeout(runFilters, 2000); } });
+  e.loadURL(ENGINE_PAGE);
+  tellFilters();
+}
+const tellFilters = () => { if (win && !win.isDestroyed()) win.webContents.send("filters:state", engineState); };
+
 function createWindow() {
   const at = settings.bounds && fits(settings.bounds, screen.getAllDisplays().map((d) => d.workArea)) ? settings.bounds : { width: 1340, height: 920 };
   const w = win = new BrowserWindow({
@@ -151,7 +173,10 @@ function createWindow() {
     w.hide();
     void finishSaving(w).then(() => w.destroy());
   });
-  w.on("closed", () => { if (win === w) win = null; if (!quitting && settings.closeToTray) updateTray(); });
+  w.on("closed", () => {
+    if (win === w) win = null;
+    if (keepsRunning(settings, quitting)) updateTray(); else if (engine) app.quit(); // Windows' "last window closed" never comes while the filters' page is there
+  });
 
   // External links (release notes) open in the user's default browser, never inside the app.
   w.webContents.setWindowOpenHandler(({ url }) => {
@@ -202,10 +227,12 @@ if (!app.requestSingleInstanceLock()) {
     // Electron otherwise downloads a spell-check dictionary from Google (redirector.gvt1.com) at the first start.
     ses.setSpellCheckerEnabled(false);
     ses.setSpellCheckerLanguages([]);
-    // Grant the keyboard and mouse up front so they are detected without a chooser.
-    ses.setPermissionCheckHandler((_wc, permission, origin) => permission === "hid" && origin.startsWith("file://"));
+    // Grant the keyboard and mouse up front so they are detected without a chooser. The microphone and camera are only
+    // ever opened after a press on a button that says so, or while the voice filters are on.
+    const ours = (url: string) => isAppPage(url, APP_PAGE) || isAppPage(url, ENGINE_PAGE);
+    ses.setPermissionCheckHandler((_wc, permission, origin) => ["hid", "media", "speaker-selection"].includes(permission) && origin.startsWith("file://"));
     // Copying the diagnostics is the only other thing the page ever asks for.
-    ses.setPermissionRequestHandler((_wc, permission, allow) => allow(permission === "clipboard-sanitized-write"));
+    ses.setPermissionRequestHandler((wc, permission, allow) => allow(permission === "clipboard-sanitized-write" || ((permission === "media" || permission === "speaker-selection") && ours(wc.getURL()))));
     ses.setDevicePermissionHandler((details) => allowHidDevice(details as never));
     ses.on("select-hid-device", (event, details, callback) => {
       event.preventDefault();
@@ -229,6 +256,10 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("profiles:save", (_e, profile, over) => library.save(profile, over));
     ipcMain.handle("profiles:remove", (_e, id) => library.remove(id));
     ipcMain.handle("settings:get", () => settingsView());
+    const cameras = createCameraList(() => (process.platform === "win32" ? windowsDevices() : Promise.reject(new Error("only on Windows"))), (t) => console.error(t));
+    ipcMain.handle("cameras:list", () => cameras());
+    ipcMain.handle("cameras:get", () => settings.cameras);
+    ipcMain.handle("cameras:set", (_e, name, values) => save({ camera: { name, values } }));
     ipcMain.handle("settings:save", (_e, change) => {
       if (typeof change?.openAtLogin === "boolean") app.setLoginItemSettings({ ...login, openAtLogin: change.openAtLogin });
       save(change);
@@ -236,6 +267,20 @@ if (!app.requestSingleInstanceLock()) {
       updateTray();
       return settingsView();
     });
+
+    const sound = createSoundService(() => (process.platform === "win32" ? import("./sound/windows-sound.ts") : Promise.reject(new Error("only on Windows"))));
+    ipcMain.handle("sound:list", () => sound.list());
+    ipcMain.handle("sound:trouble", () => sound.trouble());
+    const unblock = createUnblock({ status: () => systemPreferences.getMediaAccessStatus("microphone"), processes: () => app.getAppMetrics(), end: (pid) => { process.kill(pid); } });
+    ipcMain.handle("sound:unblock", () => unblock());
+    ipcMain.handle("sound:change", (_e, id, change) => sound.change(id, change));
+    ipcMain.handle("sound:formats", (_e, id, channels) => sound.formats(id, channels));
+    ipcMain.handle("filters:get", () => filtersView());
+    ipcMain.handle("filters:set", (_e, change) => { save({ sound: { ...settings.sound, ...change } }); runFilters(); return filtersView(); });
+    const fromEngine = (e: Electron.IpcMainEvent) => !!engine && e.sender === engine.webContents;
+    ipcMain.on("engine:ready", (e) => { if (fromEngine(e)) { engineReady = true; runFilters(); } });
+    ipcMain.on("engine:state", (e, s) => { if (fromEngine(e)) { engineState = s; tellFilters(); } });
+    ipcMain.on("engine:meters", (e, m) => { if (fromEngine(e) && win?.isVisible()) win.webContents.send("filters:meters", m); });
 
     const updates = updater();
     ipcMain.handle("update:check", () => updates.check());
@@ -247,6 +292,7 @@ if (!app.requestSingleInstanceLock()) {
     setTimeout(() => { void updates.tidy(); void ses.clearCache().catch(() => {}); }, 8000);
 
     if (startsHidden(process.argv, settings)) updateTray(); else createWindow();
+    runFilters();
   });
 
   app.on("before-quit", () => { quitting = true; });

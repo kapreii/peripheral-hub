@@ -6,6 +6,6 @@ export default defineConfig({
     outDir: "dist-electron",
     emptyOutDir: true,
     target: "node22",
-    rollupOptions: { external: ["electron", "node-hid"], output: { entryFileNames: "main.js", format: "es" } },
+    rollupOptions: { external: ["electron", "node-hid", "koffi"], output: { entryFileNames: "main.js", chunkFileNames: "[name].js", format: "es" } },
   },
 });

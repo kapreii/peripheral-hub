@@ -6,6 +6,10 @@ import { encodeKeyMapping } from "../../src/drivers/wooting/keymap.ts";
 import { encodeWootingRgbColors } from "@openmouse/keyboard-protocol/wooting";
 import { dpiStageBytes } from "../../src/drivers/lycan/protocol.ts";
 import { FakeLycan } from "../../test/fixtures/fake-lycan.ts";
+import { FakeCloudAlpha } from "../../test/fixtures/fake-cloud-alpha.ts";
+import type { SoundDevice, SoundChange } from "../../electron/sound/windows-sound.ts";
+import { OFF } from "../../src/sound/chain.ts";
+import type { FiltersView } from "../../src/gear/sound-screen.ts";
 
 /** Scenario switches from the page address: ?pid=1400 (another board), ?mouse=asleep. */
 const query = new URLSearchParams(location.search);
@@ -30,6 +34,32 @@ let cable: FakeLycan | null = null;
   plugEvents[kind ? "connect" : "disconnect"]?.(); devicesChanged();
 };
 let devicesChanged = () => {};
+
+// Sound: a Blue Yeti, a HyperX headset with its dongle, the PC's own sockets, and with ?cable a virtual cable.
+const headset = new FakeCloudAlpha(); headset.state.battery = 73;
+const PC = "{00000000-0000-0000-ffff-ffffffffffff}", end = (flow: "in" | "out", part: string, device: string, over: Partial<SoundDevice> = {}): SoundDevice => ({ id: `{0.0.${flow === "in" ? 1 : 0}.00000000}.{${part} ${device}}`, flow, device, part, kind: flow === "in" ? "microphone" : "speakers", container: PC, usb: null, volume: 0.8, db: -4.5, minDb: -30, maxDb: 12, muted: false, channels: [0.8, 0.8],
+  format: { rate: 48000, bits: 16, channels: 2, float: false }, isDefault: false, isDefaultForCalls: false, enhancements: true, ...over });
+const yeti = { container: "{aa}", usb: { vendorId: 0xb58e, productId: 0x9e84 } }, cloud = { container: "{bb}", usb: { vendorId: 0x03f0, productId: 0x098d } };
+const ends: SoundDevice[] = query.has("nosound") ? [] : [end("in", "Microphone", "Yeti Stereo Microphone", { ...yeti, isDefault: true, isDefaultForCalls: true }), end("out", "Speakers", "Yeti Stereo Microphone", yeti), end("out", "Headphones", "HyperX Cloud Alpha Wireless", { ...cloud, kind: "headphones", isDefault: true, isDefaultForCalls: true }), end("in", "Microphone", "HyperX Cloud Alpha Wireless", { ...cloud, channels: [0.8] }),
+  end("out", "Speakers", "Realtek(R) Audio"), end("in", "Line In", "Realtek(R) Audio", { kind: "line" }), end("out", "MAG 272Q X24", "NVIDIA High Definition Audio", { kind: "digital", container: "{cc}" }),
+  ...(query.has("cable") ? [end("out", "CABLE Input", "VB-Audio Virtual Cable"), end("in", "CABLE Output", "VB-Audio Virtual Cable", { kind: "line" })] : [])];
+const keptCameras: Record<string, Record<string, number | string>> = {}; Object.assign(window, { __cameras: keptCameras });
+const soundCalls: { id: string; change: SoundChange }[] = [];
+let filterState: FiltersView = { filters: OFF, mic: null, out: null, state: null }, tellState: (s: FiltersView["state"]) => void = () => {}, tellMeters: (m: { input: number; output: number; open: boolean; reduction: number }) => void = () => {};
+Object.assign(window, { __ends: ends, __sound: soundCalls, __headset: headset, __filters: () => filterState, __filterState: (s: FiltersView["state"]) => { filterState.state = s; tellState(s); }, __meters: (m: never) => tellMeters(m) });
+if (navigator.mediaDevices) { // Chrome's pretend microphone answers to the Yeti's name
+  const real = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+  navigator.mediaDevices.enumerateDevices = async () => { const n = { audioinput: 0, audiooutput: 0, videoinput: 0 }, names = { audioinput: ends.filter((e) => e.flow === "in"), audiooutput: ends.filter((e) => e.flow === "out"), videoinput: [] as SoundDevice[] };
+    return (await real()).filter((d) => !["default", "communications"].includes(d.deviceId) && (d.kind !== "videoinput" || query.has("gear"))).map((d) => { const e = names[d.kind][n[d.kind]++]; return { deviceId: d.deviceId, groupId: d.groupId, kind: d.kind, label: d.kind === "videoinput" ? "HD Pro Webcam C920 (046d:082d)" : e ? `${e.part} (${e.device})` : d.label, toJSON: () => ({}) } as MediaDeviceInfo; }); };
+}
+
+// With ?gear: a webcam (Chrome's pretend one, under a real name), an Xbox controller and a DualSense.
+const padOf = (id: string, over: object = {}) => ({ id, index: 0, connected: true, mapping: "standard", axes: [0, 0, 0, 0], timestamp: 1, buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })), played: [] as unknown[], vibrationActuator: { effects: ["dual-rumble", "trigger-rumble"], playEffect(kind: string, o: object) { (window as unknown as { __played: unknown[] }).__played.push([kind, o]); return Promise.resolve("complete"); } }, ...over });
+const gamepads: ReturnType<typeof padOf>[] = [], senseHeard = new Set<(e: unknown) => void>(), senseSent: [number, number[]][] = [];
+const dualSense = { vendorId: 0x054c, productId: 0x0ce6, productName: "DualSense Wireless Controller", opened: false, collections: [{ usagePage: 1, usage: 5, outputReports: [{ reportId: 2 }], inputReports: [], featureReports: [] }], async open() { this.opened = true; }, async close() { this.opened = false; },
+  async sendReport(id: number, d: Uint8Array) { senseSent.push([id, [...d]]); }, async receiveFeatureReport() { return new DataView(new ArrayBuffer(41)); }, async sendFeatureReport() {}, addEventListener(_: string, f: (e: unknown) => void) { senseHeard.add(f); }, removeEventListener(_: string, f: (e: unknown) => void) { senseHeard.delete(f); } };
+Object.assign(window, { __gamepads: gamepads, __padOf: padOf, __played: [], __sense: { sent: senseSent, device: dualSense, say: (b: number[]) => { for (const f of senseHeard) f({ reportId: 1, data: new DataView(Uint8Array.from(b).buffer) }); } } });
+navigator.getGamepads = () => gamepads as never;
 
 const board = new FakeWooting();
 board.active = 1;
@@ -156,17 +186,31 @@ window.hub = {
   profiles: (() => { let all: { id: string; name: string; savedAt: number; profile: { name: string } }[] = []; const list = () => all.map(({ profile: _, ...p }) => p).reverse();
     return { list: async () => list(), get: async (id: string) => all.find((p) => p.id === id)?.profile ?? null, remove: async (id: string) => { all = all.filter((p) => p.id !== id); return list(); },
       save: async (profile: unknown, over?: string) => { const p = JSON.parse(JSON.stringify(profile)) as { name: string }, e = { id: over ?? `s${all.length}${Date.now()}`, name: p.name, savedAt: Date.now(), profile: p }; all = [...all.filter((x) => x.id !== over), e]; return list(); } }; })(),
+  sound: {
+    list: async () => structuredClone(ends),
+    formats: async (_id, channels) => [44100, 48000].flatMap((rate) => [16, 24].map((bits) => ({ rate, bits, channels, float: false }))),
+    change: async (id, change) => {
+      soundCalls.push({ id, change }); const d = ends.find((e) => e.id === id); if (!d) return { devices: structuredClone(ends), error: "That device is not plugged in any more." };
+      if ("channel" in change) d.channels[change.channel] = change.volume; else if ("volume" in change) { d.volume = change.volume; d.channels = d.channels.map(() => change.volume); d.db = change.volume ? 20 * Math.log10(change.volume) : -96; }
+      if ("muted" in change) d.muted = change.muted; if ("enhancements" in change) d.enhancements = change.enhancements; if ("format" in change) d.format = change.format;
+      if ("isDefault" in change) for (const e of ends) if (e.flow === d.flow) e.isDefault = e === d; if ("isDefaultForCalls" in change) for (const e of ends) if (e.flow === d.flow) e.isDefaultForCalls = e === d;
+      return { devices: structuredClone(ends), error: null };
+    },
+  },
+  filters: { get: async () => structuredClone(filterState), set: async (c) => { filterState = { ...filterState, ...structuredClone(c) }; if (!filterState.filters.on) filterState.state = null; else if (!filterState.state) { filterState.state = { state: "starting" }; setTimeout(() => { filterState.state = { state: "running" }; tellState(filterState.state); }, 300); } return structuredClone(filterState); }, onState: (run) => { tellState = run; }, onMeters: (run) => { tellMeters = run; } },
+  cameras: { list: async () => (query.has("gear") ? [{ name: "HD Pro Webcam C920", usb: { vendorId: 0x046d, productId: 0x082d } }] : []), get: async () => structuredClone(keptCameras), set: async (name, v) => { if (v) keptCameras[name] = v; else delete keptCameras[name]; } },
   latestWootingFirmware: async () => ({ firmware: "2.14.0", wootility: "5.4.2", url: "https://wooting.io/wootility/changelogs/5.4.2", error: null }) as never,
   listDevices: async () => query.has("only") ? [] : [
     hidInterface(0x31e3, 0x1310, 6, "Wooting", "Wooting 60HE (ARM)"), hidInterface(0x33e4, 0x4719, 2, "G-Wolves", "Lycan"),
     hidInterface(0x1532, 0x00b7, 2, "Razer", "Razer DeathAdder V3 Pro"), hidInterface(0x3434, 0x0b10, 6, "Keychron", "Keychron Q1 HE"),
+    ...(query.has("gear") ? [hidInterface(0x045e, 0x0b13, 5, "", "Xbox Wireless Controller"), hidInterface(0x054c, 0x0ce6, 5, "Sony", "DualSense Wireless Controller")] : []),
   ],
 };
 
 Object.defineProperty(navigator, "hid", {
   configurable: true,
   value: {
-    getDevices: async () => (query.has("brands") ? [] : plugged ? (query.has("digital") ? [device, mouse] : [analog, device, mouse]) : [mouse]).concat(cable ? [cable] as never : []),
+    getDevices: async () => (query.has("brands") ? [] : plugged ? (query.has("digital") ? [device, mouse] : [analog, device, mouse]) : [mouse]).concat(cable ? [cable] as never : []).concat(query.has("nosound") ? [] : [headset] as never).concat(query.has("gear") ? [dualSense] as never : []),
     addEventListener(type: string, fn: () => void) { plugEvents[type] = fn; },
     requestDevice: async () => [device],
   },

@@ -1,6 +1,6 @@
 # <img src="build/icon.svg" width="44" align="center" alt=""> Peripheral Hub
 
-**One free Windows program for gaming keyboards and mice, whatever the brand.** Every maker has its own website or app for its settings. This hub finds what you have plugged in and puts it on one desk.
+**One free Windows program for gaming keyboards, mice, microphones, headsets, webcams and controllers, whatever the brand.** Every maker has its own website or app for its settings. This hub finds what you have plugged in and puts it on one desk.
 
 It is a normal desktop program: no browser tab, no account, no background server, no telemetry. It talks to your devices directly over USB, and saves settings on the devices themselves.
 
@@ -81,6 +81,22 @@ If the mouse is asleep when the hub starts, move it and the hub picks it up.
 
 Your keyboard and mouse lie on the desk under their own name, whatever the brand, and further ones are listed below them. Opening one shows the settings its driver can change, and a tester for keys, buttons and clicks. After each change the hub reads the device again and says when it did not keep a value. Buttons can only be changed as long as one still does a left click.
 
+### Microphones, headsets and audio interfaces
+
+Everything Windows has a sound device for shows up under "Also plugged in", whatever the brand: level, mute, left and right, quality, Windows' own effects, default for everything or for calls, a live level bar and a test sound.
+
+The **HyperX Cloud Alpha Wireless** also shows its battery and its own settings: sidetone, mute, when it turns itself off and spoken messages. Other headsets' own settings are not covered yet.
+
+**Voice filters** work with any microphone: noise removal, rumble filter, noise gate, equalizer, de-esser, compressor and limiter. Record six seconds and switch between with and without while you listen. For Discord, OBS or a game to hear the filtered voice, Windows needs a virtual cable, such as the free [VB-CABLE](https://vb-audio.com/Cable/): choose it as the target in the hub, and its other end, *CABLE Output*, as the microphone in the other program. The filters run as long as the hub does, also in the tray.
+
+### Webcams and controllers
+
+A **webcam** shows its picture and exactly the settings it has: zoom, pan and tilt, brightness, contrast, exposure, white balance, focus and more. Changes go to the camera itself, so other programs see them too. Undo everything, or keep your settings in the hub for when the camera forgets them.
+
+A **controller** shows every button, trigger and stick live. Measure whether a stick drifts, whether it reaches a full circle, and try each rumble motor on its own. The PlayStation DualSense adds its light, the feel of its triggers and its battery. Swapping buttons is not possible: Windows has no common way for that.
+
+Knobs and buttons on a device itself, like the gain and pattern knobs of a Blue Yeti, can't be read or turned by any program.
+
 ### Settings (the cog in the corner)
 
 <img src="docs/images/settings.png" width="620" alt="The settings screen: text size, heavier letters, no movement, and themes">
@@ -120,7 +136,7 @@ The hub contacts the internet for three things only:
 - **Product photos.** It looks up the model name of your keyboard and mouse on the maker's own website and downloads the picture. Photos stay on your computer and are checked again after 30 days. You can switch this off in Settings.
 - **github.com**, to look for a newer version, only when you press **Check for updates**. An update is only started when its checksum is the one GitHub lists.
 
-It never sends serial numbers or anything you type.
+It never sends serial numbers or anything you type. The microphone is opened only while you use the live level or the test recording, or while the voice filters are on. What it hears stays in the computer's memory and is never saved or sent. A webcam is on only while its picture is shown in the hub, and nothing is recorded.
 
 ## Change it
 
@@ -145,6 +161,9 @@ npm run icon           # draws the icon again (needs rsvg-convert)
 | `src/drivers/lycan/` | Everything sent to the mouse, including the Left Click lock |
 | `src/core/generic.ts` | Turns any OpenMouse driver into settings on the screen |
 | `src/core/` | Finding devices, the job queue, firmware check, diagnostics |
+| `electron/sound/` | Windows' sound devices, through its own sound system |
+| `src/sound/` | The voice filters (`chain.ts`) and the way sound takes through them (`rig.ts`) |
+| `src/gear/` | Which sound devices belong together, and what their screens do |
 | `src/live/` | Live key travel and the mouse tester |
 | `src/ui/` | The screens. No framework: functions that return HTML |
 | `src/ui/themes.ts` | The themes. Each needs one line, and `npm test` checks that it is readable |
@@ -161,7 +180,10 @@ npm run icon           # draws the icon again (needs rsvg-convert)
 Made by [kaprei](https://github.com/kapreii), built with Claude.
 
 - [OpenMouse](https://www.npmjs.com/package/@openmouse/keyboard-protocol) for the Wooting driver and the drivers for other brands
-- [node-hid](https://github.com/node-hid/node-hid) and [Electron](https://www.electronjs.org)
+- [node-hid](https://github.com/node-hid/node-hid), [Koffi](https://koffi.dev) and [Electron](https://www.electronjs.org)
+- [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) by Jean-Marc Valin and Xiph.Org for the noise removal (BSD-3-Clause), in the WebAssembly build by [Shiguredo](https://github.com/shiguredo/rnnoise-wasm) (Apache-2.0) and [sapphi-red](https://github.com/sapphi-red/web-noise-suppressor) (MIT)
+- Sony's own Linux driver [hid-playstation](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c), which documents how the DualSense talks
+- [HeadsetControl](https://github.com/Sapd/HeadsetControl) and [HyperXCloudIIWireless](https://github.com/LennardKittner/HyperXCloudIIWireless), whose authors worked out how the HyperX headset talks
 - [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) by the Braille Institute
 
 Free software under the [GNU Affero General Public License v3.0 or later](LICENSE), because the OpenMouse drivers use it. You may use, change and share it. If you share a changed version, share its source under the same license too.

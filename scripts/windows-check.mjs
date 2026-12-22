@@ -15,8 +15,10 @@ const running = () => Number(ps(`@(Get-Process -Name 'Peripheral Hub' -ErrorActi
 const until = async (test, ms = 30_000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(300)) { try { const v = await test(); if (v) return v; } catch { /* not yet */ } } return false; };
 const startEntry = () => { try { return execFileSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "io.kaprei.peripheralhub"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } };
 const start = (...args) => spawn(exe, [`--remote-debugging-port=${PORT}`, ...args], { detached: true, stdio: "ignore" }).unref();
+/** The hub's own page, not the hidden one the voice filters run in. */
+const isHub = (url) => url.startsWith("file:") && !url.includes("engine.html");
 let browser;
-const page = () => until(async () => { browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${PORT}`, defaultViewport: null }); const p = (await browser.pages()).find((x) => x.url().startsWith("file:")); if (p) await p.waitForSelector("h1", { timeout: 8000 }); return p; });
+const page = () => until(async () => { browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${PORT}`, defaultViewport: null }); const p = (await browser.pages()).find((x) => isHub(x.url())); if (p) await p.waitForSelector("h1", { timeout: 8000 }); return p; });
 
 execFileSync(setup, ["/S"], { timeout: 180_000 });
 check("installs without questions into the user's own folder", await until(() => existsSync(exe)), dir);
@@ -32,7 +34,7 @@ const errors = []; p.on("pageerror", (e) => errors.push(e.message));
 check("opens its window", (await p.$eval(".brand", (e) => e.textContent)) === "Peripheral Hub");
 await wait(3000);
 check("asks Windows for its devices", Array.isArray(await p.evaluate(() => window.hub.listDevices())), JSON.stringify(await p.evaluate(() => window.hub.listDevices().then((d) => d.length))));
-const parts = running(); check("runs as 3 processes, not 4", parts === 3, `${parts}`);
+const parts = running(); check("runs as 3 processes, not 4", parts === 3, `${parts}`); check("asks Windows for cameras", Array.isArray(await p.evaluate(() => window.hub.cameras.list())));
 const use = ps(`$p = Get-Process -Name 'Peripheral Hub'; '{0} processes, {1:N0} MB' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`); console.log("NOTE", use);
 const cpu = () => Number(ps(`(Get-Process -Name 'Peripheral Hub' | Measure-Object CPU -Sum).Sum`).replace(",", ".")); const c0 = cpu(); await wait(8000); console.log("NOTE processor while idle:", (((cpu() - c0) / 8) * 100).toFixed(1), "% of one core");
 await p.screenshot({ path: "windows.png" }).catch(() => {});
@@ -47,9 +49,40 @@ await p.click('[data-action="update-check"]');
 check("Check for updates gets an answer from GitHub", await until(() => p.$eval("[data-updates]", (e) => /newest version|is out|installer isn't ready/.test(e.textContent)), 25_000), await p.$eval("[data-updates]", (e) => e.textContent.replace(/\s+/g, " ").slice(0, 160)));
 check("closing to the tray can be switched on", await flip("closeToTray"));
 
-const gone = () => until(async () => { const l = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); return !l.some((t) => t.url.startsWith("file:")); }, 10_000);
+const gone = () => until(async () => { const l = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); return !l.some((t) => isHub(t.url)); }, 10_000);
 await p.evaluate(() => window.close()); check("closed: the page is gone, the hub stays in the tray", (await gone()) && running() > 0, `${running()} processes, ${ps(`'{0:N0} MB' -f ((Get-Process -Name 'Peripheral Hub' | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`)}`);
 start(); p = await page(); check("starting it again brings the window back", !!p);
+
+// Sound, with a virtual cable standing in for microphone and speakers (build.yml installs it).
+{ const ends = await p.evaluate(() => window.hub.sound.list()), mic = ends.find((e) => e.flow === "in" && /cable/i.test(e.device)), out = ends.find((e) => e.flow === "out" && /cable/i.test(e.device) && !/16/.test(e.part));
+  if (!mic || !out) check("sound: finds the virtual cable", false, `${JSON.stringify(ends.map((e) => [e.flow, e.part, e.device]))} ${await p.evaluate(() => window.hub.sound.trouble())}`);
+  else {
+    check("sound: finds microphones and outputs", true, `${mic.part}, ${out.part}`);
+    const a = await p.evaluate((id) => window.hub.sound.change(id, { volume: 0.42 }), mic.id), at = a.devices.find((e) => e.id === mic.id); check("sound: changes a microphone's level", a.error === null && Math.abs(at.volume - 0.42) < 0.01, `${at.volume}`); await p.evaluate((id) => window.hub.sound.change(id, { volume: 1 }), mic.id);
+    // The filtered voice goes back into the same cable, quieter each time around, so a short sound dies away by itself.
+    await p.evaluate(() => { window.__m = []; window.hub.filters.onMeters((m) => window.__m.push(m)); });
+    // GitHub's Windows starts with the privacy switch for microphones off. The hub has to say so; then it is switched on.
+    const end = (e) => ({ part: e.part, device: e.device }), state = () => p.evaluate(() => window.hub.filters.get().then((f) => f.state)), n0 = running();
+    await p.evaluate((mic, out) => window.hub.filters.get().then((f) => window.hub.filters.set({ filters: { ...f.filters, on: true, gain: -12, noise: { on: false } }, mic, out })), end(mic), end(out));
+    if (process.env.CI) {
+      const said = await until(async () => { const s = await state(); return s && s.state !== "starting" && s; }, 15_000);
+      if (said?.state === "waiting") {
+        check("sound: says it when Windows keeps programs off the microphone", /Privacy/.test(said.why), said.why);
+        for (const root of ["HKLM", "HKCU"]) for (const key of ["microphone", "microphone\\NonPackaged"]) try { execFileSync("reg", ["add", `${root}\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\${key}`, "/v", "Value", "/t", "REG_SZ", "/d", "Allow", "/f"], { stdio: "ignore" }); } catch { console.log("NOTE could not switch on", root, key); }
+      }
+    }
+    check("sound: the filters start", !!(await until(async () => (await state())?.state === "running", 25_000)), JSON.stringify(await state())); console.log("NOTE", ps(`$p = Get-Process -Name 'Peripheral Hub'; '{0} processes, {1:N0} MB with the filters on' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`));
+    const peak = async (ms) => { await p.evaluate(() => { window.__m.length = 0; }); await wait(ms); return p.evaluate(() => [Math.max(-120, ...window.__m.map((m) => m.input)), Math.max(-120, ...window.__m.map((m) => m.output)), window.__m.length]); };
+    const still = await peak(1500);
+    // Another program's sound, as Windows sees it: a tone into the cable's other end.
+    console.log("NOTE tone:", await p.evaluate(async (name) => { const o = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audiooutput" && d.label.startsWith(name) && !["default", "communications"].includes(d.deviceId)); if (!o) return "no output"; const c = new AudioContext({ sinkId: o.deviceId }), t = c.createOscillator(), g = c.createGain(); g.gain.value = 0.3; t.frequency.value = 600; t.connect(g).connect(c.destination); t.start(); t.stop(c.currentTime + 2.5); setTimeout(() => c.close(), 4000); await c.resume(); return `${o.label}, ${c.state}`; }, `${out.part} (${out.device})`).catch((e) => e.message)); const loud = await peak(3000);
+    check("sound: a tone goes through the filters", loud[0] > -50 && loud[1] < loud[0] - 6 && loud[1] > loud[0] - 20 && loud[2] > 10, `quiet ${still.map((x) => x.toFixed(0))}, tone ${loud.map((x) => x.toFixed(0))}`);
+    await p.evaluate(() => window.close()); await gone(); await wait(2500); const c1 = cpu(); await wait(5000); console.log("NOTE in the tray with the filters on:", running(), "processes,", (((cpu() - c1) / 5) * 100).toFixed(1), "% of one core"); check("sound: the filters go on in the tray", running() > 2, `${running()} processes`);
+    start(); p = await page(); check("sound: and still run when the window is back", (await p.evaluate(() => window.hub.filters.get())).state?.state === "running");
+    await p.evaluate(() => window.hub.filters.get().then((f) => window.hub.filters.set({ filters: { ...f.filters, on: false } }))); // Chromium keeps its sound and camera helpers from then on and starts them again when they are ended (measured).
+    check("sound: switched off, their page is gone", !!(await until(() => running() <= n0 + 2, 15_000)), `${running()}, was ${n0} before`);
+    check("sound: and it is there again when needed", (await p.evaluate(async () => { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); return "ok"; }).catch((e) => e.message)) === "ok");
+  } }
 
 // Everything chosen has to survive the worst moment: the program is killed right after a change.
 const look = () => p.evaluate(() => { const h = document.documentElement, v = (n) => h.style.getPropertyValue(n); return [h.dataset.theme, v("--accent"), v("--glow-color"), v("--text-size"), h.hasAttribute("data-bold")].join(" "); });

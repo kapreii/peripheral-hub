@@ -37,7 +37,7 @@ try {
     new MutationObserver((m) => { __n.changes += m.length; }).observe(document.getElementById("app"), { subtree: true, childList: true, attributes: true, characterData: true }); });
   await pg.mouse.move(700, 65); await wait(300);
   const still = await pg.screenshot({ encoding: "base64", clip: { x: 0, y: 90, width: 1340, height: 440 } });
-  await pg.evaluate(() => __press({ 0x62: 2, 0x42: 4 })); await pg.keyboard.down("KeyW"); await pg.mouse.move(300, 300, { steps: 25 }); await pg.mouse.move(1100, 350, { steps: 25 }); await pg.mouse.wheel({ deltaY: 100 }); await pg.mouse.move(700, 65); await wait(500);
+  await pg.evaluate(() => __press({ 0x62: 2, 0x42: 4 })); await pg.keyboard.down("KeyW"); await pg.mouse.move(300, 300, { steps: 25 }); await pg.mouse.move(1100, 350, { steps: 25 }); await pg.mouse.wheel({ deltaY: 100 }); await pg.mouse.move(700, 65); await wait(300); await pg.evaluate(() => scrollTo(0, 0)); await wait(1000); // the list of other gear makes the page taller than the window; a card that came under the pointer goes down again
   const moved = await pg.evaluate(() => ({ ...__n, animations: document.getAnimations().length }));
   check("home stands still while keys are pressed and the mouse moves", moved.frames === 0 && moved.changes === 0 && moved.animations === 0, JSON.stringify(moved));
   check("home: not one pixel of the desk changes", (await pg.screenshot({ encoding: "base64", clip: { x: 0, y: 90, width: 1340, height: 440 } })) === still);
@@ -186,7 +186,7 @@ try {
 
   // ---- other brands
   await click('[data-action="home"]'); await pg.waitForSelector(".other");
-  check("other brands are listed, your own two are not listed twice", (await pg.$$eval(".other b", (e) => e.map((x) => x.textContent))).join() === "Keychron Q1 HE,Razer DeathAdder V3 Pro");
+  check("other brands are listed, your own two are not listed twice", (await pg.$$eval(".other:not(.gear) b", (e) => e.map((x) => x.textContent))).join() === "Keychron Q1 HE,Razer DeathAdder V3 Pro");
   await click('[data-id="3434:0b10"]'); await pg.waitForFunction(() => /no open driver/.test(document.body.textContent), { timeout: 15000 });
   const edges = await pg.evaluate(() => ["NumLock", "Numpad7", "Numpad4", "Numpad1"].map((c) => Math.round(document.querySelector(`[data-code="${c}"]`).getBoundingClientRect().x)));
   check("the number pad's columns line up", new Set(edges).size === 1, edges.join(" "));
@@ -275,7 +275,7 @@ try {
   { const ok = await saved(), r = await runs(); check("switching it on makes the keyboard run it", ok === true && r.tachyon && (await pg.$('[data-action="use-saved"]')) === null, `${ok} ${JSON.stringify(r)}`); }
   // ---- only devices of other brands
   await pg.goto(URL_ + "?brands"); await pg.waitForSelector('[data-tile="mouse"] .open');
-  check("other brands lie on the desk themselves", /Razer DeathAdder/.test(await pg.$eval('[data-tile="mouse"]', (e) => e.textContent)) && /Keychron Q1 HE/.test(await pg.$eval('[data-tile="keyboard"]', (e) => e.textContent)) && (await pg.$(".others")) === null);
+  check("other brands lie on the desk themselves", /Razer DeathAdder/.test(await pg.$eval('[data-tile="mouse"]', (e) => e.textContent)) && /Keychron Q1 HE/.test(await pg.$eval('[data-tile="keyboard"]', (e) => e.textContent)) && (await pg.$(".other:not(.gear)")) === null);
   await click('[data-tile="mouse"] .open'); await wait(1500); check("and open their own screen", /DeathAdder/.test(await pg.$eval("h1", (e) => e.textContent)) && (await pg.$('[data-action="track"]')) !== null);
 
   // ---- a keyboard without a depth stream

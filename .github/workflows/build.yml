@@ -50,6 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="$(node -p 'require("./package.json").version')"
+          if gh release view "v$version" > /dev/null 2>&1; then echo "$version is already published."; exit 0; fi
           awk -v v="## $version " 'index($0, v) == 1 {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
           gh release create "v$version" release/*.exe release/*.zip --target "$GITHUB_SHA" --title "Peripheral Hub $version" --notes-file notes.md
   update:
@@ -63,7 +64,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build && npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=0.0.1
+      - shell: bash
+        run: npm run build && npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=0.0.1
       - name: Let an old version update itself to this release
         shell: bash
         run: node scripts/update-check.mjs release/Peripheral-Hub-Setup-0.0.1.exe "$(node -p 'require("./package.json").version')"

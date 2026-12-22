@@ -1266,6 +1266,9 @@ if (model.webhid) {
   navigator.hid.addEventListener("connect", refreshSoon);
   navigator.hid.addEventListener("disconnect", refreshSoon);
 }
-draw();
-refresh().catch((e) => problem(e.message));
+// The first page waits for the font, or every line would change its width a moment later. A font that doesn't come is not waited for.
+void Promise.race([document.fonts.load('1rem "Atkinson Hyperlegible Next Variable"'), new Promise((r) => setTimeout(r, 400))]).catch(() => {}).then(() => {
+  draw();
+  refresh().catch((e) => problem(e.message));
+});
 loadFirmware();

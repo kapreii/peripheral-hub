@@ -69,6 +69,9 @@ describe("home", () => {
   test("a device being read says so on its tile and its screen", () => {
     show({ ...base, mouse: ms({ configurable: false, loading: true, state: null, battery: null }) });
     expect(q('[data-tile="mouse"]')?.textContent).toMatch(/Reading/);
+    // The room kept for the facts is not a fact: hidden from screen readers, and nothing takes it for a battery level.
+    expect(q('[data-tile="mouse"] .facts')?.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(q('[data-tile="mouse"] .fact, [data-tile="mouse"] [data-battery]')).toBeNull();
     show({ ...base, view: "mouse", mouse: ms({ configurable: false, loading: true, state: null, battery: null }) });
     expect(document.body.textContent).toMatch(/Reading/);
     expect(q(".warn")).toBeNull();

@@ -29,6 +29,15 @@ const val = (sel) => pg.$eval(sel, (e) => (e.type === "checkbox" ? e.checked : e
 const S = 0x62, W = 0x42, ESC = 0x20;
 
 try {
+  // ---- starting: the cards have their size from the first frame, so nothing moves away from under the pointer
+  { const starts = await b.newPage(); const moved = [];
+    await starts.evaluateOnNewDocument(() => { window.__seen = []; let last = ""; const step = () => { const now = [...document.querySelectorAll("[data-tile], .other")].map((e) => { const r = e.getBoundingClientRect(); return `${(e.dataset.tile ?? e.dataset.id).slice(0, 9)}@${Math.round(r.left)},${Math.round(r.top)}+${Math.round(r.height)}`; }).join(" "); if (now && now !== last) { last = now; __seen.push(now); } requestAnimationFrame(step); }; requestAnimationFrame(step); });
+    for (const [width, query] of [[1340, "?gear"], [2560, "?gear"], [1340, ""], [800, "?gear"]]) {
+      await starts.setViewport({ width, height: 1000 });
+      await starts.goto(URL_ + query); await wait(2200); let seen = await starts.evaluate(() => __seen); const count = (s) => s.split("@").length; seen = seen.filter((s) => count(s) === count(seen.at(-1))); // from when all cards are there
+      if (seen.length !== 1) moved.push(`${width}${query}: ` + seen.map((s) => s.split(" ")).map((s, i, all) => i ? s.filter((x) => !all[i - 1].includes(x)).join(" ") : `${s.length} cards`).join(" > "));
+    }
+    check("nothing on the home screen moves while the devices are being read", moved.length === 0, moved.join(" || ")); await starts.close(); }
   await open();
   // ---- live travel
   // The home screen is a still picture. Everything that could move it is tried while the page counts what happens.
@@ -222,7 +231,8 @@ try {
     const away = await slide('[data-tab="rgb"]'), back = await slide('[data-tab="actuation"]');
     check("a page that redraws itself halfway doesn't cut the slide off", whole(away, 0, -wideBar) && whole(back, -wideBar, 0), `${away.join(" ")} | ${back.join(" ")}`);
     await pg.setViewport({ width: 800, height: 800 }); await wait(400); check("in a narrow window it starts closed", !(await shows()));
-    await click(".burger"); await wait(450); const over = await shows() && (await left("h1")) < 200; await click('.rail [data-action="open-mouse"]'); await wait(450); check("there it lies over the page, and closes once you pick something", over && !(await shows()) && (await pg.$(".ms-stage")) !== null);
+    await click(".burger"); await wait(450); const over = await shows() && (await left("h1")) < 200; const free = await pg.evaluate(async () => { document.querySelector('.rail [data-action="open-mouse"]').click(); await new Promise(requestAnimationFrame); return !document.elementFromPoint(innerWidth - 40, 500)?.closest(".scrim, .rail"); });
+    check("picking something there frees the page at once, while the bar still slides away", free); await wait(450); check("there it lies over the page, and closes once you pick something", over && !(await shows()) && (await pg.$(".ms-stage")) !== null);
     await click(".burger"); await wait(400); await pg.keyboard.press("Escape"); await wait(400); check("Escape closes it too", !(await shows())); await pg.setViewport({ width: 1340, height: 920 }); await wait(300); }
   // ---- themes and the desk
   await cog();

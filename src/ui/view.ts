@@ -206,7 +206,7 @@ function home(m: HubModel): string {
   const tile = (slot: "keyboard" | "mouse", device: { name: string; loading?: boolean; error?: string | null } | null, art: string, extra = "", other?: AnyDevice) => {
     const open = other ? `data-action="open-other" data-id="${esc(other.id)}"` : `data-action="open-${slot}"`;
     return device
-      ? `<div class="tile" data-tile="${slot}"><button class="open" ${open} aria-label="Open ${esc(device.name)}"></button><span class="stage3d"><span class="device ${slot}">${art}</span></span><span class="plate"><span class="name">${esc(device.name)}</span>${extra}${device.loading ? `<span class="small">Reading its settings…</span>` : device.error ? `<span class="warn">${esc(device.error)}</span>` : ""}</span></div>`
+      ? `<div class="tile" data-tile="${slot}"><button class="open" ${open} aria-label="Open ${esc(device.name)}"></button><span class="stage3d"><span class="device ${slot}">${art}</span></span><span class="plate"><span class="name">${esc(device.name)}</span>${extra}${device.error && !device.loading ? `<span class="warn">${esc(device.error)}</span>` : ""}</span></div>`
       : `<div class="tile empty" data-tile="${slot}"><span class="stage3d">${art}</span><span class="plate"><span class="name">${m.scanning ? "Looking…" : "Not detected"}</span></span></div>`;
   };
   const onDesk = (o: AnyDevice | undefined) => o ? { name: fullName(o) } : null;
@@ -214,16 +214,20 @@ function home(m: HubModel): string {
   const d = kb?.data, profile = d && d.activeProfile !== null ? d.profileNames[d.activeProfile] ?? `Profile ${d.activeProfile + 1}` : null;
   const kbFacts = !d ? "" : facts([profile ? ["Profile", esc(profile)] : null, d.baseActuationMm !== null ? ["Actuation", `${d.baseActuationMm.toFixed(1)} mm`] : null,
     d.baseRapidEnabled === null ? null : ["Rapid Trigger", d.baseRapidEnabled ? "On" : "Off"], d.tachyon === null ? null : ["Tachyon", d.tachyon ? "On" : "Off"]]);
+  // While a device is being read, its facts already take their room, so nothing below jumps when they arrive.
+  const reading = (rows: [string, string][]) => `<span class="reading"><span class="small">Reading its settings…</span><span class="room" aria-hidden="true">${facts(rows).replaceAll('class="fact"', 'class="blank"').replace(" data-battery", "")}</span></span>`;
+  const kbReading = kb?.loading && !d ? reading([["Profile", "Profile 1"], ["Actuation", "0.2 mm"], ["Rapid Trigger", "Off"], ["Tachyon", "Off"]]) : "";
   const st = mouse?.state;
   const msFacts = facts([st ? ["DPI", String(st.stages[st.activeStage]?.x ?? "?")] : null, st?.pollingHz ? ["Polling", `${st.pollingHz} Hz`] : null, mouse?.battery ? ["Battery", batteryMeter(mouse.battery)] : null]);
+  const msReading = mouse?.loading && !st ? reading([["DPI", "1600"], ["Polling", "8000 Hz"], ["Battery", batteryMeter({ percent: 100, charging: false })]]) : "";
   const others = all.filter((o) => o !== otherKb && o !== otherMouse), photo = (id: string) => m.photos?.[id] ?? null;
-  const otherArt = (o: AnyDevice) => { const p = photo(o.id); return p ? thumb(p) : OTHER_ICON[o.kind]; };
+  const otherArt = (o: AnyDevice) => { const p = photo(o.id); return p ? thumb(p) : `<span class="thumb-photo">${OTHER_ICON[o.kind]}</span>`; };
   const plain = (action: string, id: string, art: string, name: string, what: string) => `<button class="other gear" data-action="${action}" data-id="${esc(id)}">${art}<span><b>${esc(name)}</b><span class="small">${what}</span></span></button>`;
   return `${top("Your setup", { home: true, extra: m.webhid ? `<button data-action="rescan">Rescan devices</button>` : "" })}
 ${m.webhid ? "" : `<p class="warn">The hub can't reach USB devices from here. Close this window and start Peripheral Hub.exe.</p>`}
 <main class="tiles desk">
-${otherKb ? tile("keyboard", onDesk(otherKb), keyboardArt(photo(otherKb.id)), "", otherKb) : tile("keyboard", kb, keyboardArt(kb ? photo("keyboard") : null), kbFacts + (update ? `<span class="badge">Firmware update available</span>` : ""))}
-${otherMouse ? tile("mouse", onDesk(otherMouse), mouseStill(photo(otherMouse.id)), "", otherMouse) : tile("mouse", mouse, mouseStill(mouse ? photo("mouse") : null), msFacts)}
+${otherKb ? tile("keyboard", onDesk(otherKb), keyboardArt(photo(otherKb.id)), "", otherKb) : tile("keyboard", kb, keyboardArt(kb ? photo("keyboard") : null), kbReading + kbFacts + (update ? `<span class="badge">Firmware update available</span>` : ""))}
+${otherMouse ? tile("mouse", onDesk(otherMouse), mouseStill(photo(otherMouse.id)), "", otherMouse) : tile("mouse", mouse, mouseStill(mouse ? photo("mouse") : null), msReading || msFacts)}
 </main>
 ${others.length || m.gear?.length || m.decks?.length || m.cameras?.length || m.pads?.length ? `<section class="others"><h2>Also plugged in</h2><div class="other-list">${(m.gear ?? []).map((g) => `<button class="other gear" data-action="open-sound" data-id="${esc(g.id)}">${gearIcon(g)}<span><b>${esc(gearName(g))}</b><span class="small">${gearFacts(g, m)}</span></span></button>`).join("")}${(m.decks ?? []).map((d) => plain("open-deck", d.id, NAV.deck, d.name, d.state === "busy" ? "In use by another program" : !d.deck.on ? "Not used by the hub yet" : `${d.deck.pages.length} page${d.deck.pages.length === 1 ? "" : "s"}`)).join("")}${(m.cameras ?? []).map((c) => plain("open-camera", c.id, NAV.camera, c.name, "Camera")).join("")}${(m.pads ?? []).map((p) => plain("open-pad", p.id, NAV.pad, padName(p), "Controller")).join("")}${others.map((o) => `<button class="other" data-action="open-other" data-id="${esc(o.id)}">${otherArt(o)}<span><b>${esc(fullName(o))}</b><span class="small">${o.kind === "mouse" ? "Mouse" : "Keyboard"}</span></span></button>`).join("")}</div></section>` : ""}
 ${(kb ?? otherKb) && (mouse ?? otherMouse) ? "" : `<p class="hint">The hub finds keyboards, mice, microphones, headsets, Stream Decks, cameras and controllers of any brand and detects them automatically when you plug one in.</p>`}`;

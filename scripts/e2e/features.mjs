@@ -208,10 +208,19 @@ try {
   await uncog("open-mouse"); check("the bar leads straight back to the mouse", (await pg.$(".ms-stage")) !== null);
   // ---- the bar on the left
   const left = (sel) => pg.$eval(sel, (e) => Math.round(e.getBoundingClientRect().left)), shows = () => pg.$eval(".rail", (e) => getComputedStyle(e).visibility === "visible" && e.getBoundingClientRect().right > 50);
-  { const burger = await left(".burger"), page = await left("h1"); await click(".burger"); await wait(500); const shut = [await shows(), await left("h1"), await left(".burger")];
+  { const burger = await left(".burger"), page = await left("h1"), wideBar = await pg.$eval(".rail", (e) => e.offsetWidth); await click(".burger"); await wait(500); const shut = [await shows(), await left("h1"), await left(".burger")];
     check("the menu button slides the bar away, gives the page its room, and stays put", !shut[0] && shut[1] < page - 150 && shut[2] === burger, shut.join(" "));
     await pg.reload(); await pg.waitForSelector('[data-tile="mouse"] img'); check("the bar stays away after a restart", !(await shows()));
-    await click(".burger"); await wait(40); const mid = await pg.$eval(".rail", (e) => e.getBoundingClientRect().left); await wait(450); check("and slides back in", mid < -5 && (await shows()) && (await left(".rail")) === 0, `${mid}`);
+    // Every frame is noted inside the page: measured from out here, a busy computer can miss the whole slide.
+    const slide = (redraw) => pg.evaluate(async (redraw) => { const at = [], t0 = performance.now(); let drawn = false; document.querySelector(".burger").click();
+      while (performance.now() - t0 < 700) { await new Promise(requestAnimationFrame); at.push(Math.round(document.querySelector(".rail").getBoundingClientRect().left)); if (redraw && !drawn && performance.now() - t0 > 60) { drawn = true; document.querySelector(redraw).click(); at.push(Math.round(document.querySelector(".rail").getBoundingClientRect().left)); } }
+      return at.filter((x, i) => x !== at[i - 1]); }, redraw);
+    // The slide ends slowly, so a big last step means that it was cut off.
+    const whole = (p, from, to) => p[0] === from && p.at(-1) === to && p.length > 4 && Math.abs(p.at(-1) - p.at(-2)) < 30;
+    const path = await slide(); check("and slides back in", whole(path, -wideBar, 0) && (await shows()), path.join(" "));
+    await click('[data-tile="keyboard"]'); await pg.waitForSelector('[data-tab="rgb"]'); await wait(500);
+    const away = await slide('[data-tab="rgb"]'), back = await slide('[data-tab="actuation"]');
+    check("a page that redraws itself halfway doesn't cut the slide off", whole(away, 0, -wideBar) && whole(back, -wideBar, 0), `${away.join(" ")} | ${back.join(" ")}`);
     await pg.setViewport({ width: 800, height: 800 }); await wait(400); check("in a narrow window it starts closed", !(await shows()));
     await click(".burger"); await wait(450); const over = await shows() && (await left("h1")) < 200; await click('.rail [data-action="open-mouse"]'); await wait(450); check("there it lies over the page, and closes once you pick something", over && !(await shows()) && (await pg.$(".ms-stage")) !== null);
     await click(".burger"); await wait(400); await pg.keyboard.press("Escape"); await wait(400); check("Escape closes it too", !(await shows())); await pg.setViewport({ width: 1340, height: 920 }); await wait(300); }

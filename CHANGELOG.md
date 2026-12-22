@@ -6,6 +6,7 @@
 - **Soundboard:** a sound on a deck's key is heard by you, and by others too when a cable for the voice filters is chosen
 - Keys show a red frame while the microphone is muted, the filters are on, or OBS records or streams
 - Decks work while the hub is in the tray. They are left alone until you switch them on, because Elgato's program and the hub can't both use one
+- Fixed: the bar on the left jumped to its end when the page redrew itself while it was sliding, for example right after the start
 - Fixed: saving anything on a Wooting keyboard could switch its lights back on when they had been turned off or down on the keyboard itself. The light now stays the way it is unless you move its slider, and lights that are off are no longer reported as a problem
 - Fixed: pressing Tab after typing in a field could lose your place on the settings, sound and camera screens
 

@@ -139,6 +139,9 @@ function followPointer(yes: boolean) {
 }
 
 let drawnView: string | null = null, drawnHtml = "";
+interface Slide { from: Keyframe; to: Keyframe; now: Animation }
+/** What was last set sliding, by selector: the bar on the left and the page beside it. */
+const slides = new Map<string, Slide>();
 const sounds = createSoundScreen({ sound: window.hub?.sound, filters: window.hub?.filters, root, draw: () => draw(), say: (t) => say(t), problem: (t) => problem(t), isOpen: () => model.view === "sound", log: (t) => diag.add("error", t) });
 const hooks = { root, draw: () => draw(), say: (t: string) => say(t), problem: (t: string) => problem(t), log: (t: string) => diag.add("error", t) };
 const cams = createCameraScreen({ ...hooks, media: navigator.mediaDevices, bridge: window.hub?.cameras });
@@ -167,6 +170,7 @@ function draw() {
   const kept = capture(root);
   root.innerHTML = next;
   if (sameView) restore(root, kept);
+  slides.forEach(slideOn);
   pendingKeyboard.apply(root, selectionKey());
   pendingMouse.apply(root, "");
   root.classList.toggle("digital", !live.analog);
@@ -303,6 +307,17 @@ model.photos = {};
 const railFloats = () => { const s = root.querySelector(".scrim"); return !!s && getComputedStyle(s).display !== "none"; }; // only a narrow window has one
 const SLIDE = { duration: 280, easing: "cubic-bezier(.2, .8, .25, 1)" };
 const still = () => remembered.calm;
+function slide(sel: string, from: Keyframe, to: Keyframe) {
+  const now = root.querySelector(sel)?.animate([from, to], SLIDE);
+  if (now) slides.set(sel, { from, to, now });
+}
+/** Drawing the page anew replaces what is sliding, so the new one goes on from where the old one was. */
+function slideOn({ from, to, now }: Slide, sel: string) {
+  if (now.playState !== "running") { slides.delete(sel); return; }
+  const at = now.currentTime;
+  slide(sel, from, to);
+  slides.get(sel)!.now.currentTime = at;
+}
 function toggleRail(open?: boolean) {
   const html = document.documentElement, bar = root.querySelector<HTMLElement>(".rail"), page = root.querySelector<HTMLElement>(".screen");
   if (!bar || !page) return;
@@ -315,9 +330,9 @@ function toggleRail(open?: boolean) {
   if (still()) return;
   // The page takes its new place at once and slides there from the old one, so nothing is laid out on every frame.
   const w = wide || bar.offsetWidth;
-  bar.animate([{ transform: next ? `translateX(${-w}px)` : "none", visibility: "visible" }, { transform: next ? "none" : `translateX(${-w}px)`, visibility: "visible" }], SLIDE);
-  if (floats) root.querySelector(".scrim")?.animate([{ opacity: next ? 0 : 1, visibility: "visible" }, { opacity: next ? 1 : 0, visibility: "visible" }], SLIDE);
-  else page.animate([{ transform: `translateX(${next ? -w : w}px)` }, { transform: "none" }], SLIDE);
+  slide(".rail", { transform: next ? `translateX(${-w}px)` : "none", visibility: "visible" }, { transform: next ? "none" : `translateX(${-w}px)`, visibility: "visible" });
+  if (floats) slide(".scrim", { opacity: next ? 0 : 1, visibility: "visible" }, { opacity: next ? 1 : 0, visibility: "visible" });
+  else slide(".screen", { transform: `translateX(${next ? -w : w}px)` }, { transform: "none" });
 }
 const closeDrawer = () => { if (document.documentElement.hasAttribute("data-drawer")) toggleRail(false); };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });

@@ -1,0 +1,12 @@
+node_modules/
+release/
+dist/
+dist-electron/
+dist-e2e/
+# written by the end-to-end build
+scripts/e2e/e2e.html
+# makers' product photos, only for local screenshots
+photos/
+*.log
+.DS_Store
+Thumbs.db

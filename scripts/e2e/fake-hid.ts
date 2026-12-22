@@ -1,0 +1,171 @@
+// Dev-only: a pretend Wooting 60HE (ARM) on navigator.hid, so the real app can be driven end to end
+// in a browser. Status commands get fixed answers; profile data comes from the FakeWooting store.
+import { FakeWooting } from "../../test/fixtures/fake-wooting.ts";
+import { WOOTING_60HE_LAYOUT } from "../../src/drivers/wooting/layout.ts";
+import { encodeKeyMapping } from "../../src/drivers/wooting/keymap.ts";
+import { encodeWootingRgbColors } from "@openmouse/keyboard-protocol/wooting";
+import { dpiStageBytes } from "../../src/drivers/lycan/protocol.ts";
+import { FakeLycan } from "../../test/fixtures/fake-lycan.ts";
+
+/** Scenario switches from the page address: ?pid=1400 (another board), ?mouse=asleep. */
+const query = new URLSearchParams(location.search);
+
+// Wired Lycan 8K-3955 with a working settings memory (see test/fixtures/fake-lycan.ts).
+const mouse = new FakeLycan() as FakeLycan & { productId: number };
+Object.defineProperty(mouse, "productId", { value: 0x4719 });
+mouse.collections = [{ usagePage: 0xff02, usage: 1, featureReports: [], inputReports: [{ reportId: 8, items: [{ reportSize: 8, reportCount: 16 }] }], outputReports: [{ reportId: 8, items: [{ reportSize: 8, reportCount: 16 }] }], children: [] }] as never;
+const M = mouse.memory;
+M[0] = 1; M[2] = 3; M[4] = 1; M[10] = 3; M[173] = 9; // 1000 Hz, 3 DPI stages, 2nd active, 1.2 mm lift-off, sleep 90 s
+[800, 1600, 3200].forEach((dpi, i) => M.set(dpiStageBytes(dpi, dpi), 6912 + i * 6));
+[1, 2, 4, 8, 16].forEach((p, i) => M.set([1, p, 0, (0x54 - p) & 255], 96 + i * 4)); // left, right, wheel, back, forward
+mouse.silent = query.get("mouse") === "asleep";
+(window as unknown as { __mouse: FakeLycan }).__mouse = mouse;
+
+const board = new FakeWooting();
+board.active = 1;
+board.lag = 2; // acknowledge before the read reflects the write, like some ARM builds
+const factory = Array.from({ length: 6 }, () => Array(21).fill(255));
+for (const k of WOOTING_60HE_LAYOUT.flat()) factory[k.matrix >> 5][k.matrix & 31] = k.defaultCode;
+for (let p = 0; p < 4; p++) {
+  board.set(0x27, p, [0x0a, 10, 0x08, 0x80, 0x80, 0x02, 0x18, 0x00, 0x20, 0xcd, 0x89, 0x01]); // 4.0 mm, RT off, 0.3 mm
+  board.set(0x31, p, []);
+  board.set(0x3d, p, []);
+  board.set(0x34, p, [0x18, 0x00]);
+  board.set(0x32, p, [0x0a, 0x03, 0x08, 0xff, 0x01, 0x22, 0x00]);
+  // Lilac letters, teal around them, like a board someone has set up.
+  const lights = [0, 1, 2, 3, 4, 5].map((r) => Array.from({ length: 21 }, (_, c) => (r > 1 && r < 5 && c > 0 && c < 11 ? 0x9b5f : 0x06d6)));
+  board.set(0x23, p, encodeWootingRgbColors(lights.slice(0, 3)));
+  board.set(0x24, p, encodeWootingRgbColors(lights.slice(3)));
+  const name = [...new TextEncoder().encode(["Main", "FPS", "Work", "Spare"][p])];
+  board.set(0x37, p, [0x0a, name.length, ...name]);
+}
+// Key layers per profile. Selector 0xFFFF reads whichever profile is active right now, a number reads that one.
+// Profile 0 differs from the factory layout (Q sends F1), so mixing profiles up is visible.
+const layers = [0, 1, 2, 3].map((p) => {
+  const main = factory.map((r) => [...r]);
+  if (p === 0) main[2][1] = 55;
+  return [encodeKeyMapping(main), new Uint8Array(), new Uint8Array(), new Uint8Array()];
+});
+board.set(0x33, 0, [0x0a, 4, 0x08, 5, 0x10, 10, 0x18, 1]); // dim after 5 min, off after 10, debounce filter on
+let layerWrites: { profile: number; layer: number; body: Uint8Array; after: number }[] = [];
+(window as unknown as { __layers: typeof layers }).__layers = layers;
+(window as unknown as { __board: FakeWooting }).__board = board;
+
+type Listener = (e: { reportId: number; data: DataView }) => void;
+const listeners: Listener[] = [];
+const ok = (cmd: number, payload: number[]) => Uint8Array.from([0xd1, 0xda, cmd, 0x88, ...payload]);
+
+async function answer(cmd: number, param: number): Promise<Uint8Array> {
+  const slot = param & 0xff;
+  switch (cmd) {
+    case 0x01: return ok(cmd, [0x03, 0x00, 2, 14, 2]);
+    case 0x03: { const serial = [...new TextEncoder().encode("A03B2417W0042H1337")]; return ok(cmd, [serial.length, 0, ...serial]); }
+    case 0x0b: return ok(cmd, [board.active, 0, board.active]);
+    case 0x37: {
+      if (slot >= 4) return ok(cmd, [0, 0]);
+      return (await board.query(cmd, slot))!;
+    }
+    case 0x21: case 0x26: return ok(cmd, [0, 0]);
+    case 0x17: board.active = slot; return ok(cmd, [0, 0]);
+    case 0x08: case 0x35: case 0x2a: await board.save(cmd, slot); return ok(cmd, [0, 0]);
+    case 0x30: {
+      for (const w of layerWrites) if (w.after-- <= 0) layers[w.profile][w.layer] = w.body;
+      layerWrites = layerWrites.filter((w) => w.after >= 0);
+      const selector = param & 0xffff, profile = selector === 0xffff ? board.active : selector & 0x1f;
+      const layer = (param >>> 16) & 0xff, body = layers[profile]?.[layer] ?? new Uint8Array();
+      return ok(cmd, [body.length & 0xff, body.length >> 8, ...body]);
+    }
+  }
+  return (await board.query(cmd, param)) ?? Uint8Array.from([0xd1, 0xda, cmd, 0x66, 0, 0]);
+}
+
+const device = {
+  vendorId: 0x31e3, productId: parseInt(query.get("pid") ?? "1310", 16), productName: "Wooting 60HE (ARM)", opened: false,
+  collections: [{ usagePage: 0xff55, usage: 1, featureReports: [{ reportId: 1 }], outputReports: [], inputReports: [], children: [] }],
+  async open() { this.opened = true; },
+  async close() { this.opened = false; },
+  addEventListener(type: string, fn: Listener) { if (type === "inputreport") listeners.push(fn); },
+  removeEventListener(_t: string, fn: Listener) { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
+  async sendFeatureReport(_id: number, data: BufferSource) {
+    if (!this.opened) throw new DOMException("The device must be opened first.", "InvalidStateError"); // as WebHID does
+    const b = new Uint8Array(data as ArrayBuffer);
+    const param = b[3] | (b[4] << 8) | (b[5] << 16) | (b[6] << 24);
+    const reply = await answer(b[2], param >>> 0);
+    setTimeout(() => { for (const fn of [...listeners]) fn({ reportId: 3, data: new DataView(reply.buffer) }); }, 2);
+  },
+  async sendReport(reportId: number, data: BufferSource) {
+    if (!this.opened) throw new DOMException("The device must be opened first.", "InvalidStateError");
+    const b = new Uint8Array(data as ArrayBuffer);
+    if (b[2] === 0x14) { // key layer write: flags, layer, additional u16, len u16, body
+      const len = b[7] | (b[8] << 8);
+      layerWrites.push({ profile: (b[3] >> 1) & 0x1f, layer: b[4], body: b.slice(9, 9 + len), after: board.lag });
+      return;
+    }
+    await board.output({ reportId, data: b });
+  },
+  async receiveFeatureReport() { return new DataView(new ArrayBuffer(8)); },
+};
+
+// The live key stream (usage page 0xFF53) is an interface of its own.
+const analogListeners: Listener[] = [];
+const analog = {
+  ...device, opened: false, collections: [{ ...device.collections[0], usagePage: 0xff53 }],
+  addEventListener(type: string, fn: Listener) { if (type === "inputreport") analogListeners.push(fn); },
+  removeEventListener(_t: string, fn: Listener) { const i = analogListeners.indexOf(fn); if (i >= 0) analogListeners.splice(i, 1); },
+};
+/** Holds keys at a depth: {matrix: mm}. The board reports a key actuated from 1.5 mm in this simulation. */
+(window as unknown as { __press: (keys: Record<number, number>) => void }).__press = (keys) => {
+  const bytes = new Uint8Array(64);
+  Object.entries(keys).forEach(([m, mm], i) => { const v = Math.round((mm / 4) * 1023); bytes.set([Number(m), 4, (mm >= 1.5 ? 1 : 0) | ((v & 3) << 6), v >> 2], i * 4); });
+  if (analog.opened) for (const fn of [...analogListeners]) fn({ reportId: 0, data: new DataView(bytes.buffer) });
+};
+(window as unknown as { __stream: () => boolean }).__stream = () => analog.opened && analogListeners.length > 0;
+const hidInterface = (vendorId: number, productId: number, usage: number, manufacturer: string, product: string, n = 0) => ({ vendorId, productId, usagePage: 1, usage, manufacturer, product, interface: n });
+// Photos: pictures drawn here stand in for the makers' ones. Real ones are used for screenshots when they were
+// put next to the page (photos/*.png); they are never part of the project.
+const own = new Map<string, string>(), photoCalls: { name: string; color?: string }[] = [];
+(window as unknown as { __photos: unknown }).__photos = photoCalls;
+const paint = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d")!); return c.toDataURL("image/png"); };
+const file = async (name: string) => { const i = new Image(); i.src = `./photos/${name}.png`; try { await i.decode(); } catch { return null; } return paint(i.naturalWidth, i.naturalHeight, (g) => g.drawImage(i, 0, 0)); };
+// The program's own settings, kept the way the desktop shell keeps them.
+const appSettings = { openAtLogin: false, startHidden: false, closeToTray: false, blockedByWindows: false };
+const asked: unknown[] = [];
+Object.assign(window, { __app: appSettings, __saved: asked });
+window.hub = {
+  settings: async () => ({ ...appSettings }),
+  saveSettings: async (change) => { asked.push(change); const { ground: _, ...rest } = change; Object.assign(appSettings, rest); return { ...appSettings }; },
+  onFinish: (run) => { Object.assign(window, { __finish: run }); },
+  photo: async (q) => {
+    photoCalls.push({ name: q.name, color: q.color });
+    const mine = own.get(q.name);
+    if (mine) return { src: mine, site: "", colors: [], color: null, own: true };
+    if (query.has("nophotos")) return null;
+    if (/60HE/.test(q.name)) return { src: (query.has("real") ? await file("kb") : null) ?? paint(1280, 720, (g) => { g.fillStyle = "#222"; g.fillRect(85, 172, 1089, 417.5); }), site: "wooting.io", colors: [], color: null, own: false };
+    if (/Lycan/i.test(q.name)) { const violet = q.color !== "Black"; /* the shop shows violet first */ return { src: (query.has("real") ? await file(violet ? "violet" : "mouse") : null) ?? paint(600, 600, (g) => { g.fillStyle = violet ? "#a060d0" : "#333"; g.beginPath(); g.ellipse(300, 300, 74, 140, 0, 0, 7); g.fill(); }), site: "shop.g-wolves.com", colors: ["Black", "Violet"], color: violet ? "Violet" : "Black", own: false }; }
+    if (/DeathAdder/.test(q.name)) return { src: paint(600, 315, (g) => { const s = g.createLinearGradient(0, 0, 600, 315); s.addColorStop(0, "#063"); s.addColorStop(1, "#000"); g.fillStyle = s; g.fillRect(0, 0, 600, 315); }), site: "www.razer.com", colors: [], color: null, own: false };
+    return null;
+  },
+  setPhoto: async (q, data) => { if (data) own.set(q.name, data); else own.delete(q.name); return true; },
+  latestWootingFirmware: async () => ({ firmware: "2.14.0", wootility: "5.4.2", url: "https://wooting.io/wootility/changelogs/5.4.2", error: null }) as never,
+  listDevices: async () => query.has("only") ? [] : [
+    hidInterface(0x31e3, 0x1310, 6, "Wooting", "Wooting 60HE (ARM)"), hidInterface(0x33e4, 0x4719, 2, "G-Wolves", "Lycan"),
+    hidInterface(0x1532, 0x00b7, 2, "Razer", "Razer DeathAdder V3 Pro"), hidInterface(0x3434, 0x0b10, 6, "Keychron", "Keychron Q1 HE"),
+  ],
+};
+
+Object.defineProperty(navigator, "hid", {
+  configurable: true,
+  value: {
+    getDevices: async () => (plugged ? (query.has("digital") ? [device, mouse] : [analog, device, mouse]) : [mouse]),
+    addEventListener(type: string, fn: () => void) { plugEvents[type] = fn; },
+    requestDevice: async () => [device],
+  },
+});
+let plugged = true;
+const plugEvents: Record<string, () => void> = {};
+/** Pulls the keyboard's cable, or puts it back. */
+(window as unknown as { __plug: (on: boolean) => void }).__plug = (on) => {
+  plugged = on;
+  if (!on) device.opened = analog.opened = false;
+  plugEvents[on ? "connect" : "disconnect"]?.();
+};

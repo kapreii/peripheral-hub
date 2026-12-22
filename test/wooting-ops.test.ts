@@ -1,0 +1,304 @@
+import { describe, expect, test } from "vitest";
+import {
+  decodeWootingAkcProfile, encodeWootingAkcItem, encodeWootingAkcPayload,
+} from "@openmouse/keyboard-protocol/wooting";
+import { FakeWooting } from "./fixtures/fake-wooting.ts";
+import { importProfile, WootingOps } from "../src/drivers/wooting/ops.ts";
+import { getBytes, getVarint } from "../src/drivers/wooting/proto.ts";
+import { encodeWootingRgbColors, decodeWootingRgbColors } from "@openmouse/keyboard-protocol/wooting";
+
+const A = 0x61, D = 0x63;
+const socdItem = () => encodeWootingAkcItem({ keyIndex: A, layer: 0, kind: "socd", payload: encodeWootingAkcPayload({ kind: "socd", secondaryKey: D, socdMode: 4, inputBothOnBottomOut: false }) });
+const akcBody = (items: Uint8Array[]) => Uint8Array.from([...items.flatMap((i) => [0x0a, i.length, ...i]), 0x18, items.length]);
+
+describe("advanced keys", () => {
+  test("an empty profile (trailer only, as firmware 2.14 sends it) reads as no advanced keys, not as a failure", async () => {
+    const board = new FakeWooting();
+    board.set(0x34, 0, [0x18, 0x00]);
+    // The driver's decoder calls this unreadable, which is what showed the error on screen.
+    expect(decodeWootingAkcProfile(Uint8Array.from([0xd1, 0xda, 0x34, 0x88, 2, 0, 0x18, 0]))).toBeNull();
+    expect((await new WootingOps(board, 0).readAkc()).combos).toEqual([]);
+  });
+  test("reads existing items", async () => {
+    const board = new FakeWooting();
+    board.set(0x34, 0, akcBody([socdItem()]));
+    const read = await new WootingOps(board, 0).readAkc();
+    expect(read.combos.map((c) => [c.kind, c.keyIndex, c.secondaryKeyIndex])).toEqual([["socd", A, D]]);
+  });
+  test("a read the board never answers is an error that says so", async () => {
+    const board = new FakeWooting();
+    await expect(new WootingOps(board, 0).readAkc()).rejects.toThrow(/advanced keys.*not.*read/i);
+  });
+  test("adds an item to an empty profile on the active profile, saves it there, and waits for the board", async () => {
+    const board = new FakeWooting();
+    board.active = 2; board.lag = 3;
+    board.set(0x34, 2, [0x18, 0x00]);
+    await new WootingOps(board, 2).editAkc(A, 0, { kind: "socd", secondaryKey: D, socdMode: 4, inputBothOnBottomOut: false });
+    expect(board.outputs.every((o) => o.command === 0x18 && o.profile === 2)).toBe(true);
+    expect(board.saves).toEqual([{ command: 0x35, profile: 2 }]);
+    expect((await new WootingOps(board, 2).readAkc()).combos).toHaveLength(1);
+  });
+  test("removing the last item writes an empty profile", async () => {
+    const board = new FakeWooting();
+    board.set(0x34, 0, akcBody([socdItem()]));
+    await new WootingOps(board, 0).editAkc(A, 0, null);
+    expect((await new WootingOps(board, 0).readAkc()).combos).toEqual([]);
+  });
+  test("a write the board never shows is reported, not silently accepted", async () => {
+    const board = new FakeWooting();
+    board.set(0x34, 0, [0x18, 0x00]);
+    board.ignoreWrites = true;
+    await expect(new WootingOps(board, 0).editAkc(A, 0, { kind: "toggleKey", keybind: 4 })).rejects.toThrow(/did not take/i);
+  });
+});
+
+describe("reads", () => {
+  test("retry when the board misses a reply", async () => {
+    const board = new FakeWooting();
+    board.set(0x34, 0, [0x18, 0x00]);
+    board.silentQueries = 2;
+    expect((await new WootingOps(board, 0).readAkc()).combos).toEqual([]);
+  });
+});
+
+describe("per-key actuation", () => {
+  test("all selected keys go out in one write, tagged with the active profile, and wait for the board", async () => {
+    const board = new FakeWooting();
+    board.active = 1; board.lag = 2;
+    board.set(0x31, 1, []);
+    await new WootingOps(board, 1).setActuation([0x20, 0x21, 0x22], 1.5);
+    expect(board.outputs).toHaveLength(1);
+    expect(board.outputs[0]).toMatchObject({ command: 0x15, profile: 1, save: true });
+    const after = await new WootingOps(board, 1).readActuation();
+    expect(after.overrides.map((o) => [o.key, o.actuationMm])).toEqual([[0x20, 1.5], [0x21, 1.5], [0x22, 1.5]]);
+  });
+  test("null removes the override", async () => {
+    const board = new FakeWooting();
+    board.set(0x31, 0, []);
+    await new WootingOps(board, 0).setActuation([0x20], 1);
+    expect((await new WootingOps(board, 0).readActuation()).overrides).toHaveLength(1);
+    await new WootingOps(board, 0).setActuation([0x20], null);
+    expect((await new WootingOps(board, 0).readActuation()).overrides).toEqual([]);
+  });
+});
+
+describe("per-key Rapid Trigger", () => {
+  test("writes the keys to the active profile and confirms them", async () => {
+    const board = new FakeWooting();
+    board.active = 3; board.lag = 1;
+    board.set(0x3d, 3, []);
+    await new WootingOps(board, 3).setRapid([0x61, 0x63], { sensitivityMm: 0.3, continuous: false });
+    expect(board.outputs[0]).toMatchObject({ command: 0x1d, profile: 3, save: true });
+    const groups = (await new WootingOps(board, 3).readRapid()).groups;
+    expect(groups.flatMap((g) => g.keys).sort()).toEqual([0x61, 0x63]);
+  });
+});
+
+// Profile base (0x27 / output 0x11): outer field 1 holds KBase. Field 5 = Tachyon (Wootility KBase).
+const base = (...kbase: number[]) => Uint8Array.from([0x0a, kbase.length, ...kbase, 0x10, 0x07]);
+
+describe("profile base and Tachyon", () => {
+  test("turning Tachyon on patches only KBase field 5 and keeps unknown fields", async () => {
+    const board = new FakeWooting();
+    board.set(0x27, 0, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x00, 0x60, 0x09));
+    await new WootingOps(board, 0).setBase({ tachyon: true });
+    const body = board.get(0x27, 0)!;
+    expect(getVarint(getBytes(body, 1)!, 5)).toBe(1);
+    expect(getVarint(getBytes(body, 1)!, 12)).toBe(9); // unknown field survives
+    expect(getVarint(body, 2)).toBe(7);
+    expect(board.outputs[0]).toMatchObject({ command: 0x11, profile: 0, save: true });
+  });
+  test("default actuation and Rapid Trigger use the same path", async () => {
+    const board = new FakeWooting();
+    board.active = 1;
+    board.set(0x27, 1, base(0x08, 0x80, 0xa0, 0x01, 0x18, 0x00));
+    await new WootingOps(board, 1).setBase({ actuationMm: 2, rapidTriggerEnabled: true, rapidTriggerSensitivityMm: 0.5 });
+    const kbase = getBytes(board.get(0x27, 1)!, 1)!;
+    expect(getVarint(kbase, 1)).toBe(16384 + 2 * 4096);
+    expect(getVarint(kbase, 3)).toBe(1);
+    expect(getVarint(kbase, 4)).toBe(16384 + 0.5 * 4096);
+  });
+});
+
+// RgbProfileCore: field 1 base { 1 brightness }, field 4 effectsV2. Field 2 here stands for a field the hub doesn't know.
+const core = Uint8Array.from([0x0a, 0x03, 0x08, 0xff, 0x01, 0x12, 0x01, 0x05, 0x22, 0x00]);
+
+describe("RGB", () => {
+  test("brightness patches only the brightness byte, keeps other fields, then saves to the active profile", async () => {
+    const board = new FakeWooting();
+    board.active = 1; board.lag = 2;
+    board.set(0x32, 1, core);
+    await new WootingOps(board, 1).setRgbBrightness(64);
+    const body = board.get(0x32, 1)!;
+    expect(getVarint(getBytes(body, 1)!, 1)).toBe(64);
+    expect([...getBytes(body, 2)!]).toEqual([0x05]);
+    expect(board.outputs[0]).toMatchObject({ command: 0x16, profile: 1 });
+    expect(board.saves).toEqual([{ command: 0x08, profile: 1 }]);
+  });
+  test("an effect change replaces field 4 only", async () => {
+    const board = new FakeWooting();
+    board.set(0x32, 0, core);
+    await new WootingOps(board, 0).setRgbEffect("wave");
+    const body = board.get(0x32, 0)!;
+    expect(getBytes(body, 4)!.length).toBeGreaterThan(0);
+    expect(getVarint(getBytes(body, 1)!, 1)).toBe(255);
+  });
+  test("an RGB write the board never shows is reported", async () => {
+    const board = new FakeWooting();
+    board.set(0x32, 0, core);
+    board.ignoreWrites = true;
+    await expect(new WootingOps(board, 0).setRgbBrightness(10)).rejects.toThrow(/did not take/i);
+    expect(board.saves).toEqual([]);
+  });
+});
+
+describe("RGB colour for every key", () => {
+  test("fills both colour pages of the active profile, confirms them, then saves", async () => {
+    const board = new FakeWooting();
+    board.active = 2; board.lag = 1;
+    board.set(0x23, 2, encodeWootingRgbColors([[0, 0, 0], [0, 0]]));
+    board.set(0x24, 2, encodeWootingRgbColors([[0, 0]]));
+    await new WootingOps(board, 2).setRgbColor(0xf800);
+    const page = (cmd: number) => decodeWootingRgbColors(Uint8Array.from([0xd1, 0xda, cmd, 0x88, board.get(cmd, 2)!.length, 0, ...board.get(cmd, 2)!]), { multiReport: true })!.rows;
+    expect(page(0x23)).toEqual([[0xf800, 0xf800, 0xf800], [0xf800, 0xf800]]);
+    expect(page(0x24)).toEqual([[0xf800, 0xf800]]);
+    expect(board.outputs.map((o) => [o.command, o.profile])).toEqual([[0x0e, 2], [0x0f, 2]]);
+    expect(board.saves).toEqual([{ command: 0x08, profile: 2 }]);
+  });
+  test("reads the colour most keys use, ignoring unlit positions", async () => {
+    const board = new FakeWooting();
+    board.set(0x23, 0, encodeWootingRgbColors([[0, 0x001f, 0x001f, 0xf800]]));
+    board.set(0x24, 0, encodeWootingRgbColors([[0, 0, 0, 0x001f]]));
+    expect(await new WootingOps(board, 0).readRgbColor()).toBe(0x001f);
+  });
+});
+
+describe("active profile", () => {
+  test("reports the profile the keyboard is on right now", async () => {
+    const board = new FakeWooting();
+    board.active = 3;
+    expect(await new WootingOps(board, 0).activeProfile()).toBe(3);
+  });
+});
+
+// Wootility's own value check (functions `no` / `Zg`): bits 14-15 must equal 1, the low 14 bits are the depth.
+const valid = (raw: number) => raw >> 14 === 1;
+
+describe("4.0 mm", () => {
+  test("is written as the largest valid depth, not as an overflow Wootility rejects", async () => {
+    const board = new FakeWooting();
+    board.set(0x27, 0, base(0x08, 0x80, 0xa0, 0x01, 0x18, 0x00));
+    board.set(0x31, 0, []); board.set(0x3d, 0, []);
+    const ops = new WootingOps(board, 0);
+    await ops.setBase({ actuationMm: 4, rapidTriggerSensitivityMm: 4 });
+    const k = getBytes(board.get(0x27, 0)!, 1)!;
+    expect([valid(getVarint(k, 1)!), valid(getVarint(k, 4)!)]).toEqual([true, true]);
+    await ops.setActuation([0x20], 4);
+    const a = (await ops.readActuation()).overrides[0];
+    expect(valid(a.actuationRaw)).toBe(true);
+    expect(a.actuationMm).toBeCloseTo(4, 2);
+    await ops.setRapid([0x20], { sensitivityMm: 4, continuous: false });
+    expect(valid((await ops.readRapid()).groups[0].config!.primarySensitivityRaw!)).toBe(true);
+  });
+});
+
+describe("keyboard-wide settings", () => {
+  // Captured by OpenMouse from a real board: dim after 5 min, off after 10, Num Lock not inverted.
+  const captured = [0x0a, 0x04, 0x08, 0x05, 0x10, 0x0a, 0x10, 0x00];
+  test("reads and changes one setting, keeping the others, with the save flag on", async () => {
+    const board = new FakeWooting();
+    board.set(0x33, 0, captured);
+    const ops = new WootingOps(board, 2);
+    expect(await ops.readGlobal()).toMatchObject({ dimMinutes: 5, offMinutes: 10, debounceFilter: false, invertNumLock: false });
+    await ops.setGlobal({ debounceFilter: true });
+    expect(await ops.readGlobal()).toMatchObject({ dimMinutes: 5, offMinutes: 10, debounceFilter: true });
+    await ops.setGlobal({ dimMinutes: 3 });
+    expect(await ops.readGlobal()).toMatchObject({ dimMinutes: 3, offMinutes: 10, debounceFilter: true });
+    expect(board.outputs[0]).toMatchObject({ command: 0x17, save: true });
+  });
+});
+
+describe("profile name", () => {
+  test("renames, keeps the profile's color, and refuses names Wootility would refuse", async () => {
+    const board = new FakeWooting();
+    board.set(0x37, 1, [0x0a, 0x03, 0x46, 0x50, 0x53, 0x12, 0x02, 0x08, 0x7f]); // "FPS" + color
+    const ops = new WootingOps(board, 1);
+    await ops.rename("Ranked");
+    const b = board.get(0x37, 1)!;
+    expect(new TextDecoder().decode(getBytes(b, 1)!)).toBe("Ranked");
+    expect([...getBytes(b, 2)!]).toEqual([0x08, 0x7f]);
+    await expect(ops.rename("x".repeat(31))).rejects.toThrow(/30/);
+    await expect(ops.rename("  ")).rejects.toThrow(/name/i);
+  });
+});
+
+describe("per-key colors", () => {
+  test("only the chosen keys change, on the page that holds their row", async () => {
+    const board = new FakeWooting();
+    board.set(0x23, 0, encodeWootingRgbColors([Array(21).fill(1), Array(21).fill(1), Array(21).fill(1)]));
+    board.set(0x24, 0, encodeWootingRgbColors([Array(21).fill(1), Array(21).fill(1), Array(21).fill(1)]));
+    const ops = new WootingOps(board, 0);
+    await ops.setKeyColors({ 0x20: 0xf800, 0x61: 0x07e0 }); // Esc (row 1), A (row 3)
+    const rows = await ops.readColors();
+    expect([rows[1][0], rows[1][1], rows[3][1], rows[3][2]]).toEqual([0xf800, 1, 0x07e0, 1]);
+  });
+  test("a page without changes is not written", async () => {
+    const board = new FakeWooting();
+    board.set(0x23, 0, encodeWootingRgbColors([Array(21).fill(1), Array(21).fill(1), Array(21).fill(1)]));
+    board.set(0x24, 0, encodeWootingRgbColors([Array(21).fill(1), Array(21).fill(1), Array(21).fill(1)]));
+    await new WootingOps(board, 0).setKeyColors({ 0x20: 0xf800 });
+    expect(board.outputs.map((o) => o.command)).toEqual([0x0e]);
+  });
+});
+
+describe("effect options", () => {
+  test("speed and direction are written and read back", async () => {
+    const board = new FakeWooting();
+    board.set(0x32, 0, core);
+    const ops = new WootingOps(board, 0);
+    await ops.setRgbEffect("wave", { speed: 40, direction: 1 });
+    expect(await ops.readRgbLayer()).toMatchObject({ kind: "wave", speed: 40, direction: 1 });
+  });
+});
+
+describe("tick rate", () => {
+  test("is KBase field 6", async () => {
+    const board = new FakeWooting();
+    board.set(0x27, 0, base(0x08, 0x80, 0xa0, 0x01, 0x18, 0x00));
+    await new WootingOps(board, 0).setBase({ tickRate: 2 });
+    expect(getVarint(getBytes(board.get(0x27, 0)!, 1)!, 6)).toBe(2);
+  });
+});
+
+describe("profile backup", () => {
+  function full() {
+    const board = new FakeWooting();
+    board.set(0x27, 0, base(0x08, 0x80, 0xa0, 0x01, 0x18, 0x01));
+    board.set(0x31, 0, []); board.set(0x3d, 0, []); board.set(0x32, 0, core);
+    board.set(0x34, 0, akcBody([socdItem()]));
+    for (const c of [0x23, 0x24]) board.set(c, 0, encodeWootingRgbColors([Array(21).fill(9), Array(21).fill(9), Array(21).fill(9)]));
+    board.set(0x37, 0, [0x0a, 0x01, 0x41]);
+    for (const c of [0x27, 0x31, 0x3d, 0x32, 0x34, 0x23, 0x24, 0x37]) board.set(c, 2, c === 0x34 ? [0x18, 0] : board.get(c, 0)!);
+    return board;
+  }
+  test("a profile copied to another slot is the same there, and the source is untouched", async () => {
+    const board = full();
+    const src = new WootingOps(board, 0), dst = new WootingOps(board, 2);
+    await src.setActuation([0x61], 0.5);
+    const before = [...board.store].filter(([k]) => k.endsWith(":0")).map(([k, v]) => [k, [...v].join()]);
+    const file = JSON.parse(JSON.stringify(await src.exportProfile("Main")));
+    await importProfile(dst, file);
+    expect((await dst.readActuation()).overrides).toEqual((await src.readActuation()).overrides);
+    expect((await dst.readAkc()).combos).toHaveLength(1);
+    expect((await dst.readColors())[0][0]).toBe(9);
+    expect([...board.store].filter(([k]) => k.endsWith(":0")).map(([k, v]) => [k, [...v].join()])).toEqual(before);
+  });
+  test("a file that is not a hub backup, or is damaged, is refused before anything is written", async () => {
+    const board = full(), ops = new WootingOps(board, 0);
+    const good = JSON.parse(JSON.stringify(await ops.exportProfile("Main")));
+    for (const bad of [null, {}, { ...good, kind: "x" }, { ...good, blocks: { ...good.blocks, base: "zz" } }, { ...good, blocks: { ...good.blocks, actuation: "0a05" } }]) {
+      await expect(importProfile(ops, bad as never)).rejects.toThrow(/backup/i);
+    }
+    expect(board.outputs).toEqual([]);
+  });
+});

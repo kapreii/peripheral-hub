@@ -1,0 +1,13 @@
+// The only bridge between the page and the app: a firmware lookup, the list of keyboards and mice, device photos,
+// and the program's own settings. The page names a device; which website is asked is decided in the app (src/core/photos.ts).
+const { contextBridge, ipcRenderer } = require("electron");
+contextBridge.exposeInMainWorld("hub", {
+  latestWootingFirmware: () => ipcRenderer.invoke("firmware:wooting"),
+  listDevices: () => ipcRenderer.invoke("devices:list"),
+  photo: (q) => ipcRenderer.invoke("photo:get", q),
+  setPhoto: (q, data) => ipcRenderer.invoke("photo:own", q, data),
+  onDevicesChanged: (run) => { ipcRenderer.on("devices:changed", () => run()); },
+  settings: () => ipcRenderer.invoke("settings:get"),
+  saveSettings: (change) => ipcRenderer.invoke("settings:save", change),
+  onFinish: (run) => { ipcRenderer.on("hub:finish", async () => { try { await run(); } finally { ipcRenderer.send("hub:finished"); } }); },
+});

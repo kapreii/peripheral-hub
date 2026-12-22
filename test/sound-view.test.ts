@@ -18,6 +18,12 @@ test("a headset that is off, one that doesn't answer and one that is being read 
   expect(show(base({ headset: { state: "off" } })).textContent).toContain("switched off or out of reach"); expect(show(base({ headset: { state: "error", error: "No <answer>" } })).querySelector('[data-action="snd-headset"]')).not.toBeNull(); expect(show(base({ headset: { state: "reading" } })).textContent).toContain("Reading the headset");
 });
 test("a time the headset holds but the list doesn't know is shown, not changed", () => {
-  const b = show(base({ headset: { state: "on", now: { on: true, battery: { percent: 5, charging: true }, muted: false, sidetone: true, sidetoneVolume: 30, offAfterMin: 45, voicePrompts: true, micAttached: false } } }));
+  const b = show(base({ headset: { state: "on", now: { on: true, battery: { percent: 5, charging: true }, muted: false, sidetone: true, offAfterMin: 45, voicePrompts: true, micAttached: false } } }));
   expect(b.querySelector<HTMLSelectElement>('[data-edit="hs-offAfterMin"]')!.value).toBe("45"); expect(b.textContent).toContain("not attached"); expect(b.querySelector(".battery")!.hasAttribute("data-charging")).toBe(true);
+});
+
+test("what the headset didn't tell is left out, and without its microphone it says why there is nothing to hear", () => {
+  const now = { on: true as const, battery: { percent: 50, charging: false }, muted: null, sidetone: null, offAfterMin: null, voicePrompts: true, micAttached: null };
+  const b = show(base({ headset: { state: "on", now } })); expect(["hs-muted", "hs-sidetone", "hs-offAfterMin", "hs-voicePrompts"].map((e) => b.querySelector(`[data-edit="${e}"]`) !== null)).toEqual([false, false, false, true]);
+  const off = show(base({ headset: { state: "on", now: { ...now, muted: false, sidetone: true, micAttached: false } } })); expect(off.querySelector('[data-edit="hs-muted"]')).toBeNull(); expect(off.querySelector('[data-edit="hs-sidetone"]')).not.toBeNull(); expect(off.textContent).toMatch(/microphone is not attached/);
 });

@@ -9,6 +9,7 @@ import type { Player, Rig } from "../sound/rig.ts";
 import { filtersFrom, OFF, PRESETS, type Filters, type Meters } from "../sound/chain.ts";
 import { CloudAlpha, isCloudAlpha, type CloudAlphaChange, type CloudAlphaState } from "../drivers/hyperx/cloud-alpha.ts";
 import { batteryText, type SoundView } from "../ui/sound-view.ts";
+import { headsetAside } from "../ui/view.ts";
 import { gearFrom, type SoundGear } from "./catalog.ts";
 
 export interface SoundBridge { list(): Promise<SoundDevice[]>; /** Why the list is empty. */ trouble?(): Promise<string | null>; /** Notices that Windows allows the microphone now. */ unblock?(): Promise<boolean>; change(id: string, change: SoundChange): Promise<SoundAnswer>; formats(id: string, channels: number): Promise<SoundFormat[]> }
@@ -25,6 +26,7 @@ export function createSoundScreen({ sound, filters, root, draw, say, problem, is
   let gear: SoundGear[] = [], view: SoundView | null = null, seen = "", dongle: HIDDevice | null = null, client: CloudAlpha | null = null, deaf: (() => void) | null = null;
   let rig: Rig | null = null, player: Player | null = null, raw: Float32Array | null = null, turn = 0;
   const headsetNow = new Map<string, HeadsetNow>();
+  let changing = 0; // changes to the headset under way
   const rigs = () => import("../sound/rig.ts"); // only when something is listened to
   const find = (id: string) => gear.flatMap((g) => [...g.mics, ...g.outs]).find((d) => d.id === id);
 
@@ -52,7 +54,7 @@ export function createSoundScreen({ sound, filters, root, draw, say, problem, is
       const g = headsetGear(); if (!g) return; const now = headsetNow.get(g.id);
       if ("percent" in n && now?.battery) return show(g, { ...now, battery: { ...now.battery, percent: n.percent } });
       if ("charging" in n && now?.battery) return show(g, { ...now, battery: { ...now.battery, charging: n.charging } });
-      if (view?.gear.id === g.id) void readHeadset(); else if ("on" in n) void readBattery();
+      if (view?.gear.id === g.id) { if (!changing) void readHeadset(); } else if ("on" in n) void readBattery();
     }).catch(() => null);
   }
   const headsetGear = () => dongle && (gear.find((g) => g.usb?.vendorId === dongle!.vendorId && g.usb.productId === dongle!.productId) ?? null);
@@ -61,19 +63,23 @@ export function createSoundScreen({ sound, filters, root, draw, say, problem, is
     const before = headsetNow.get(g.id); if (JSON.stringify(before) === JSON.stringify(now)) return;
     headsetNow.set(g.id, now); if (view?.headset?.state === "on" && now.battery) view.headset.now.battery = now.battery;
     const places = root.querySelectorAll("[data-headset-battery]"); if (!now.battery || !before?.battery || !places.length) return draw();
-    places.forEach((p) => { p.outerHTML = batteryText(now.battery!); });
+    places.forEach((p) => { p.outerHTML = batteryText(now.battery!); }); root.querySelectorAll("[data-headset-aside]").forEach((a) => { a.innerHTML = headsetAside(now.battery!); });
   }
   async function readBattery() {
     const g = headsetGear(); if (!client || !g) return;
     const battery = await client.readBattery().catch((e: Error) => { log(`headset: ${e.message}`); return undefined; }); if (battery !== undefined) show(g, { on: battery !== null, battery });
   }
-  async function readHeadset(run?: (c: CloudAlpha) => Promise<CloudAlphaState | { on: false }>) {
+  async function readHeadset(change?: CloudAlphaChange) {
     const v = view, g = headsetGear(); if (!client || !v || !g) return;
+    // Some headsets take seconds to follow a change. What they report meanwhile is read at the end anyway.
+    if (change) changing++; const slow = change && setTimeout(() => say("Waiting for the headset…"), 800);
+    if (change && v.headset?.state === "on") v.headset = { state: "on", now: { ...v.headset.now, ...change } }; // what was picked stays on the page while it waits
     try {
-      const now = await (run ? run(client) : client.read());
+      const now = await (change ? client.set(change) : client.read());
       v.headset = now.on ? { state: "on", now } : { state: "off" }; headsetNow.set(g.id, { on: now.on, battery: now.on ? now.battery : null });
-      if (run) say("Saved to the headset.");
-    } catch (e) { log(`headset: ${(e as Error).message}`); if (run) { problem((e as Error).message); return void readHeadset(); } v.headset = { state: "error", error: (e as Error).message }; }
+      if (change) say("Saved to the headset.");
+    } catch (e) { log(`headset: ${(e as Error).message}${change ? ` (${client?.trace() ?? ""})` : ""}`); if (change) { problem((e as Error).message); return void readHeadset(); } v.headset = { state: "error", error: (e as Error).message }; }
+    finally { if (change) { changing--; clearTimeout(slow); } }
     if (view === v) draw();
   }
 
@@ -154,7 +160,7 @@ export function createSoundScreen({ sound, filters, root, draw, say, problem, is
         case "flt-on": await saveFilters({ filters: withPart(`${el.dataset.filter}.on`, on) }); draw(); return true;
         case "flt-set": if (Number.isFinite(n)) { await saveFilters({ filters: withPart(el.dataset.path!, n) }); draw(); } return true;
       }
-      const name = edit.slice(3) as keyof CloudAlphaChange; await readHeadset((c) => c.set({ [name]: name === "offAfterMin" || name === "sidetoneVolume" ? n : on })); return true;
+      const name = edit.slice(3) as keyof CloudAlphaChange; await readHeadset({ [name]: name === "offAfterMin" ? n : on }); return true;
     },
   };
 }

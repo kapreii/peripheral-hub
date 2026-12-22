@@ -176,7 +176,9 @@ ${devices ? `<span class="rail-head">Devices</span>${devices}` : ""}
 const padName = (c: Controller) => `${c.brand} ${c.name}`.trim();
 const gearName = (g: SoundGear) => `${g.brand} ${g.name}`.trim();
 const gearIcon = (g: SoundGear) => NAV[g.kind === "mic" || g.kind === "headset" || g.kind === "interface" ? g.kind : "speakers"];
-const gearAside = (g: SoundGear, m: HubModel): [string, string] => { const b = m.headsets?.(g.id)?.battery; return b ? [`${b.charging ? BOLT : ""}${b.percent}%`, ""] : g.mics[0]?.muted && g.kind === "mic" ? ["Muted", ""] : ["", ""]; };
+/** The headset's battery in the menu; changed in place by the live reading. */
+export const headsetAside = (b: { percent: number; charging: boolean }) => `${b.charging ? BOLT : ""}${b.percent}%`;
+const gearAside = (g: SoundGear, m: HubModel): [string, string] => { const b = m.headsets?.(g.id)?.battery; return b ? [headsetAside(b), " data-headset-aside"] : g.mics[0]?.muted && g.kind === "mic" ? ["Muted", ""] : ["", ""]; };
 /** What matters about it at a glance. */
 function gearFacts(g: SoundGear, m: HubModel): string {
   const mic = g.mics[0], out = g.outs[0], now = m.headsets?.(g.id), parts: string[] = [];

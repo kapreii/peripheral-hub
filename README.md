@@ -194,7 +194,7 @@ Made by [kaprei](https://github.com/kapreii), built with Claude.
 - [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) by Jean-Marc Valin and Xiph.Org for the noise removal (BSD-3-Clause), in the WebAssembly build by [Shiguredo](https://github.com/shiguredo/rnnoise-wasm) (Apache-2.0) and [sapphi-red](https://github.com/sapphi-red/web-noise-suppressor) (MIT)
 - [@elgato-stream-deck/core](https://github.com/Julusian/node-elgato-stream-deck) by Julian Waller and contributors (MIT), which knows how every Stream Deck talks
 - Sony's own Linux driver [hid-playstation](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c), which documents how the DualSense talks
-- [HeadsetControl](https://github.com/Sapd/HeadsetControl) and [HyperXCloudIIWireless](https://github.com/LennardKittner/HyperXCloudIIWireless), whose authors worked out how the HyperX headset talks
+- [HeadsetControl](https://github.com/Sapd/HeadsetControl), [HyperHeadset](https://github.com/LennardKittner/HyperHeadset) and [HyperXAlphaAccesible](https://github.com/hxebolax/HyperXAlphaAccesible), whose authors worked out how the HyperX headset talks
 - [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) by the Braille Institute
 
 Free software under the [GNU Affero General Public License v3.0 or later](LICENSE), because the OpenMouse drivers use it. You may use, change and share it. If you share a changed version, share its source under the same license too.

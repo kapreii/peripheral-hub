@@ -57,15 +57,13 @@ small { font-size: .88em; opacity: .85; }
 .scrim { display: none; }
 .screen { container: screen / inline-size; grid-column: 2; width: 100%; max-width: 1640px; margin: 0 auto; padding: 0 2.2rem 3rem; }
 [data-rail-closed] .frame { grid-template-columns: minmax(0, 1fr); } [data-rail-closed] .rail { position: fixed; left: 0; width: var(--rail); visibility: hidden; transform: translateX(-100%); pointer-events: none; } [data-rail-closed] .screen { grid-column: 1; } [data-rail-closed] header { padding-left: 2.4rem; }
-/* The way back to "Your setup" while the bar that leads there is away. */
-.back { display: none; flex: none; place-items: center; width: 2.6rem; height: 2.6rem; padding: 0; margin-right: -.2rem; } .back .ico { width: 1.5rem; height: 1.5rem; }
-[data-rail-closed] .back { display: grid; animation: arrive 260ms cubic-bezier(.2, .8, .25, 1); } @keyframes arrive { from { opacity: 0; transform: translateX(-10px); } }
+/* The way back to "Your setup": on every page, with the bar out or away. */
+.back { display: grid; flex: none; place-items: center; width: 2.6rem; height: 2.6rem; padding: 0; margin-right: -.2rem; } .back .ico { width: 1.5rem; height: 1.5rem; }
 /* Too narrow for both: the bar lies over the page and slides in when asked for. */
 @container hub (max-width: 60rem) {
   .frame { grid-template-columns: minmax(0, 1fr); } .screen { grid-column: 1; padding: 0 1.1rem 2.5rem; } header { padding-left: 2.6rem; }
   .rail, [data-rail-closed] .rail { position: fixed; left: 0; width: min(var(--rail), 88vw); visibility: hidden; transform: translateX(-100%); pointer-events: none; box-shadow: 0 0 60px rgba(0, 0, 0, .6); }
   .scrim { display: block; position: fixed; inset: 0; z-index: 7; background: rgba(0, 0, 0, .55); visibility: hidden; opacity: 0; pointer-events: none; }
-  .back { display: grid; } [data-drawer] .back { display: none; }
   [data-drawer] .rail { visibility: visible; transform: none; pointer-events: auto; } [data-drawer] .scrim { visibility: visible; opacity: 1; pointer-events: auto; }
 }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; min-height: 4.2rem; padding-block: .6rem; margin-bottom: .5rem; }

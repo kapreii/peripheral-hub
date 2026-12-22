@@ -4,7 +4,7 @@ import { formatName, type SoundFormat } from "../../electron/sound/formats.ts";
 import type { SoundEnd, SoundSettings } from "../../electron/app-settings.ts";
 import type { EngineState } from "../engine.ts";
 import type { SoundGear } from "../gear/catalog.ts";
-import { SIDETONE_MAX, type CloudAlphaState } from "../drivers/hyperx/cloud-alpha.ts";
+import { type CloudAlphaState } from "../drivers/hyperx/cloud-alpha.ts";
 import { BANDS, PRESETS, RANGES, type Filters } from "../sound/chain.ts";
 import { esc, select, slider, toggle } from "./parts.ts";
 
@@ -48,13 +48,13 @@ function headset(h: HeadsetView): string {
   return `<section data-headset><h2>Headset</h2>${body}</section>`;
 }
 function on(s: CloudAlphaState): string {
-  const minutes = OFF_AFTER.includes(s.offAfterMin) ? OFF_AFTER : [...OFF_AFTER, s.offAfterMin].sort((a, b) => a - b);
+  const after = s.offAfterMin, minutes = after === null || OFF_AFTER.includes(after) ? OFF_AFTER : [...OFF_AFTER, after].sort((a, b) => a - b), bare = s.micAttached === false;
+  // Left out: what this headset didn't tell, and how loud you hear yourself, whose scale nobody has worked out (docs/headsets.md).
   return `<p class="headset-battery">${batteryText(s.battery)}</p>
-${s.micAttached ? toggle("hs-muted", "Mute the headset's microphone", s.muted) : `<p class="hint">Its microphone is not attached.</p>`}
-${toggle("hs-sidetone", "Hear yourself (sidetone)", s.sidetone)}
-${s.sidetone ? slider("hs-sidetoneVolume", "How loud you hear yourself", { min: 1, max: SIDETONE_MAX, step: 1, value: s.sidetoneVolume }) : ""}
-${select("hs-offAfterMin", "Turn itself off after", minutes.map((m) => [String(m), m === 0 ? "Never" : `${m} minutes`] as const), String(s.offAfterMin))}
-${toggle("hs-voicePrompts", "Spoken messages, such as “battery low”", s.voicePrompts)}
+${bare ? `<p class="hint">Its microphone is not attached, so there is nothing to mute, or to hear of yourself.</p>` : s.muted === null ? "" : toggle("hs-muted", "Mute the headset's microphone", s.muted)}
+${s.sidetone === null ? "" : toggle("hs-sidetone", "Hear yourself (sidetone)", s.sidetone)}
+${after === null ? "" : select("hs-offAfterMin", "Turn itself off after", minutes.map((m) => [String(m), m === 0 ? "Never" : `${m} minutes`] as const), String(after))}
+${s.voicePrompts === null ? "" : toggle("hs-voicePrompts", "Spoken messages, such as “battery low”", s.voicePrompts)}
 <p class="hint">These are kept in the headset itself.</p>`;
 }
 /** The headset's battery; changed in place by the live reading. */

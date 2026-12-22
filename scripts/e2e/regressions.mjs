@@ -279,20 +279,25 @@ for (const calm of [false, true]) await scenario(`movement: with Windows' animat
   const between = (a, lo, hi) => a.filter((v) => v > lo && v < hi).length;
   return { pass: between(ys, -10, 0) >= 5 && between(xs, -260, 0) >= 5 && between(back, -260, 0) >= 5, detail: `card ${ys.slice(0, 7)}… | bar out ${xs.slice(0, 6)}… | page back ${back.slice(0, 6)}…` };
 }, null);
-await scenario("back: there while the sidebar is away, gone while it is out, in wide and narrow windows", "", async ({ pg }) => {
+await scenario("back: always there on every page, with the sidebar out or away, in wide and narrow windows", "?gear", async ({ pg }) => {
   const seen = () => pg.evaluate(() => { const b = document.querySelector(".back"); return !!b && b.checkVisibility({ visibilityProperty: true }) && b.getBoundingClientRect().width >= 24; });
   const burger = async () => { await pg.evaluate(() => [...document.querySelectorAll(".burger")].find((b) => b.checkVisibility({ visibilityProperty: true })).click()); await sleep(450); };
   const go = (a) => pg.evaluate((a) => document.querySelector(`[data-action="${a}"]`).click(), a), got = [];
   got.push(await seen()); // home, bar out
-  await go("open-mouse"); await sleep(400); got.push(await seen()); // bar out
+  await go("open-mouse"); await sleep(400); got.push(await seen()); // bar out: there
   await burger(); got.push(await seen()); // bar away: there
   const clear = await pg.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = r(".back"), m = [...document.querySelectorAll(".burger")].find((x) => x.checkVisibility({ visibilityProperty: true })).getBoundingClientRect(), h = r("h1"); return m.right <= b.left && b.right <= h.left; });
-  await burger(); got.push(await seen()); await burger(); got.push(await seen()); // out: gone, away: back again
+  await burger(); got.push(await seen()); await burger(); got.push(await seen());
+  const still = await pg.evaluate(async () => { const at = () => { const b = document.querySelector(".back").getBoundingClientRect(), h = document.querySelector("h1").getBoundingClientRect(); return Math.round(h.left - b.left); }, seen = new Set([at()]), t0 = performance.now(); [...document.querySelectorAll(".burger")].find((b) => b.checkVisibility({ visibilityProperty: true })).click(); while (performance.now() - t0 < 500) { await new Promise(requestAnimationFrame); seen.add(at()); } return [...seen]; });
+  await burger(); // the title never jumps sideways to make room for it
   await pg.click(".back"); await sleep(400); const home = (await pg.$(".desk")) !== null; got.push(await seen()); // it leads home, where there is none
   await go("open-keyboard"); await sleep(500); got.push(await seen()); await burger(); // and the bar is out again for the narrow window
   await pg.setViewport({ width: 800, height: 900 }); await sleep(400); got.push(await seen()); await burger(); got.push(await seen());
-  const want = [false, false, true, false, true, false, true, true, false];
-  return { pass: home && clear && JSON.stringify(got) === JSON.stringify(want), detail: `${got.map(Number).join("")} (want ${want.map(Number).join("")}), leads home ${home}, clear of its neighbours ${clear}` };
+  const want = [false, true, true, true, true, false, true, true, true];
+  await pg.setViewport({ width: 1340, height: 900 }); await sleep(300); const missing = [];
+  for (const a of ["home", "open-sound", "home", "open-deck", "home", "open-camera", "home", "open-pad", "home", "settings"]) { await go(a); await sleep(500); if (a !== "home" && !(await seen())) missing.push(a); }
+  const out = await pg.evaluate(() => document.querySelector(".rail").checkVisibility({ visibilityProperty: true })); // opened in the narrow window: picking pages in a wide one must not close it
+  return { pass: home && clear && still.length === 1 && !missing.length && out && JSON.stringify(got) === JSON.stringify(want), detail: `${got.map(Number).join("")} (want ${want.map(Number).join("")}), leads home ${home}, clear of its neighbours ${clear}, distance to the title ${still}, menu stays out ${out}, missing on: ${missing.join(", ") || "none"}` };
 }, null);
 // A wireless mouse on a cable is a second USB device; its receiver stays plugged in.
 const facts = async (pg) => (await pg.waitForSelector('[data-view="home"]')) && pg.evaluate(() => document.querySelector('[data-view="home"]').textContent.replace(/\s+/g, " "));

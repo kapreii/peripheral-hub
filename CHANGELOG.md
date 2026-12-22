@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.1 (2026-12-22)
+
+- The Back arrow is always there on every page, also while the bar on the left is out
+- Fixed: "The headset's dongle did not answer" when switching a HyperX Cloud Alpha Wireless setting, such as sidetone. The headset can take seconds to follow and doesn't always confirm, so the hub now asks it how it is until the change shows, and says that it is waiting
+- Fixed: the headset's battery in the menu stayed behind the one on its page
+- Changed: the slider for how loud you hear yourself is gone for now. Its scale turned out to be unknown, and a wrong value can be painfully loud
+- Fixed: the bar on the left closed itself after it was opened in a narrow window and the window was made wider
+
 ## 0.13.0 (2026-12-22)
 
 - **Stream Decks**, every model from the Mini to the XL, the +, the Neo and the Pedal. Pages of keys with your own titles, colors, signs or pictures. A key can open programs and websites, press hotkeys, type text, control music and volume, mute the microphone, switch the voice filters, play sounds, change pages, and control OBS (scenes, recording, streaming, replay, mute)

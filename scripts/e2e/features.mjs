@@ -234,7 +234,7 @@ try {
     const away = await slide('[data-tab="rgb"]'), back = await slide('[data-tab="actuation"]');
     check("a page that redraws itself halfway doesn't cut the slide off", whole(away, 0, -wideBar) && whole(back, -wideBar, 0), `${away.join(" ")} | ${back.join(" ")}`);
     await pg.setViewport({ width: 800, height: 800 }); await wait(400); check("in a narrow window it starts closed", !(await shows()));
-    await click(".burger"); await wait(450); const over = await shows() && (await left("h1")) < 200; const free = await pg.evaluate(async () => { document.querySelector('.rail [data-action="open-mouse"]').click(); await new Promise(requestAnimationFrame); return !document.elementFromPoint(innerWidth - 40, 500)?.closest(".scrim, .rail"); });
+    await click(".burger"); await wait(450); const over = await shows() && (await left(".screen")) === 0; const free = await pg.evaluate(async () => { document.querySelector('.rail [data-action="open-mouse"]').click(); await new Promise(requestAnimationFrame); return !document.elementFromPoint(innerWidth - 40, 500)?.closest(".scrim, .rail"); });
     check("picking something there frees the page at once, while the bar still slides away", free); await wait(450); check("there it lies over the page, and closes once you pick something", over && !(await shows()) && (await pg.$(".ms-stage")) !== null);
     await click(".burger"); await wait(400); await pg.keyboard.press("Escape"); await wait(400); check("Escape closes it too", !(await shows())); await pg.setViewport({ width: 1340, height: 920 }); await wait(300); }
   // ---- themes and the desk

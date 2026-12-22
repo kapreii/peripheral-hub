@@ -334,7 +334,10 @@ function toggleRail(open?: boolean) {
   if (floats) slide(".scrim", { opacity: next ? 0 : 1, visibility: "visible" }, { opacity: next ? 1 : 0, visibility: "visible" });
   else slide(".screen", { transform: `translateX(${next ? -w : w}px)` }, { transform: "none" });
 }
-const closeDrawer = () => { if (document.documentElement.hasAttribute("data-drawer")) toggleRail(false); };
+const closeDrawer = () => {
+  if (railFloats()) toggleRail(false);
+  else document.documentElement.removeAttribute("data-drawer"); // the window has become wide since: there the bar is no drawer
+};
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 
 /** What to look for, by "keyboard", "mouse" or another device's id. */

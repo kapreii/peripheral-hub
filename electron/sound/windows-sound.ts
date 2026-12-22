@@ -46,12 +46,13 @@ function defaultId(e: Ptr, flow: Flow, role: number): string | null {
   return using(slot.readBigUInt64LE(), idOf);
 }
 
-function read(device: Ptr, flow: Flow, defaults: { main: string | null; calls: string | null }): SoundDevice {
+function read(device: Ptr, flow: Flow, defaults: { main: string | null; calls: string | null }, p: Ptr): SoundDevice {
   const id = idOf(device), store = outPtr((s) => call(device, 4, "up", "reading its properties", 0, s));
   const prop = (k: Buffer): Prop => readProp((s) => tryCall(store, 5, "pp", k, s));
   const text = (k: Buffer) => { const v = prop(k); return typeof v === "string" ? v.trim() : ""; };
   try {
-    const box = prop(KEY.container), format = prop(KEY.format), form = prop(KEY.form), off = prop(KEY.noEffects);
+    const box = prop(KEY.container), format = prop(KEY.format), form = prop(KEY.form);
+    const off = readProp((s) => tryCall(p, 11, "wupp", id, 1, KEY.noEffects, s)); // the effects have a store of their own
     const v = using(activate(device, VOLUME, "opening its volume"), (vol) => {
       const range = [0, 1, 2].map(() => Buffer.alloc(4)); call(vol, 20, "ppp", "reading its range", ...range);
       const n = outU32((s) => call(vol, 5, "p", "counting its channels", s));
@@ -65,16 +66,16 @@ function read(device: Ptr, flow: Flow, defaults: { main: string | null; calls: s
 
 /** Every sound device that is plugged in and switched on. One that can't be read is left out, not the whole list. */
 export function listSound(): SoundDevice[] {
-  return enumerator((e) => FLOWS.flatMap((flow, f) => {
+  return policy((p) => enumerator((e) => FLOWS.flatMap((flow, f) => {
     const defaults = { main: defaultId(e, flow, 1), calls: defaultId(e, flow, 2) };
     return using(outPtr((s) => call(e, 3, "uup", "listing sound devices", f, ACTIVE, s)), (all) => {
       const out: SoundDevice[] = [];
       for (let i = 0, n = outU32((s) => call(all, 3, "p", "counting sound devices", s)); i < n; i++) {
-        try { out.push(using(outPtr((s) => call(all, 4, "up", "opening a sound device", i, s)), (d) => read(d, flow, defaults))); } catch (err) { console.error("sound device:", (err as Error).message); }
+        try { out.push(using(outPtr((s) => call(all, 4, "up", "opening a sound device", i, s)), (d) => read(d, flow, defaults, p))); } catch (err) { console.error("sound device:", (err as Error).message); }
       }
       return out;
     });
-  }));
+  })));
 }
 
 export type SoundChange = { volume: number } | { muted: boolean } | { channel: number; volume: number } | { format: SoundFormat } | { isDefault: true } | { isDefaultForCalls: true } | { enhancements: boolean };

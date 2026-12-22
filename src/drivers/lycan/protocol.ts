@@ -255,3 +255,6 @@ export function encodeEdit(edit: LycanEdit): Uint8Array[] {
     }
   }
 }
+
+/** The six "Click Debounce" levels mouse.xyz has for this mouse, as press and release time in ms (ButtonDebounceLevel, MID 06). */
+export const DEBOUNCE_LEVELS: readonly (readonly [press: number, release: number])[] = [[3, 10], [5, 10], [10, 15], [10, 20], [15, 25], [15, 40]];

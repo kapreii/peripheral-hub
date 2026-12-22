@@ -1,6 +1,6 @@
 {
   "name": "peripheral-hub",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
@@ -8,9 +8,10 @@
     "test": "vitest run",
     "build": "vite build && vite build -c vite.electron.config.ts && node scripts/copy-shell.mjs",
     "start": "npm run build && electron .",
-    "package:win": "npm run build && electron-builder --win zip --x64",
+    "package:win": "npm run build && electron-builder --win zip --x64 --publish never",
     "e2e": "vite build -c scripts/e2e/vite.e2e.config.ts && node scripts/e2e/all.mjs",
-    "icon": "node scripts/make-icon.mjs"
+    "icon": "node scripts/make-icon.mjs",
+    "package:setup": "npm run build && electron-builder --win nsis zip --x64 --publish never"
   },
   "devDependencies": {
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
@@ -50,6 +51,12 @@
     "win": {
       "target": [
         {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
           "target": "zip",
           "arch": [
             "x64"
@@ -57,7 +64,8 @@
         }
       ],
       "signExecutable": false,
-      "icon": "build/icon.ico"
+      "icon": "build/icon.ico",
+      "artifactName": "Peripheral-Hub-${version}-win.zip"
     },
     "extraFiles": [
       {
@@ -75,7 +83,18 @@
     "npmRebuild": false,
     "electronLanguages": [
       "en-US"
-    ]
+    ],
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Peripheral Hub",
+      "artifactName": "Peripheral-Hub-Setup-${version}.exe",
+      "include": "build/installer.nsh",
+      "differentialPackage": false
+    },
+    "publish": null
   },
   "dependencies": {
     "node-hid": "^3.5.0"

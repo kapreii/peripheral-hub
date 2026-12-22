@@ -24,6 +24,10 @@ test("the travel graph takes a handful of strokes, however long the history is",
   g.strokes = 0; live.frame([{ matrix: 97, mm: 3, actuated: null }]); p.wake(); frame(3300);
   expect(g.strokes).toBeGreaterThan(1); expect(g.strokes).toBeLessThanOrEqual(3);
 });
+test("raw mouse movement is only wanted while reports are tracked", () => {
+  expect(setup('<i data-part="left"></i>').p.watchesReports).toBe(false);
+  expect(setup('<i data-part="left"></i><b data-rate></b>').p.watchesReports).toBe(true);
+});
 test("the report rate is written about 8 times a second, not on every frame", () => {
   const { p } = setup('<b data-rate></b><i data-rate-max></i>');
   frame(0);

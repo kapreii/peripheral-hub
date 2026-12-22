@@ -1,0 +1,57 @@
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { createUpdater, isNewer, LATEST, readRelease } from "../electron/updater.ts";
+
+const file = new TextEncoder().encode("the installer"), sha = createHash("sha256").update(file).digest("hex");
+const URL_ = "https://github.com/kapreii/peripheral-hub/releases/download/v1.2.0/Peripheral-Hub-Setup-1.2.0.exe";
+const release = (over = {}, asset = {}) => ({ tag_name: "v1.2.0", draft: false, prerelease: false, body: "- faster", assets: [
+  { name: "Peripheral-Hub-1.2.0-win.zip", browser_download_url: "x", size: 1, digest: "sha256:0" },
+  { name: "Peripheral-Hub-Setup-1.2.0.exe", browser_download_url: URL_, size: file.length, digest: `sha256:${sha}`, ...asset }], ...over });
+
+test("compares versions as numbers, not as text", () => {
+  expect(isNewer("0.10.0", "0.9.1")).toBe(true); expect(isNewer("1.0.0", "0.99.99")).toBe(true);
+  for (const same of ["0.9.1", "0.9.0", "0.8.12", "nonsense", ""]) expect(isNewer(same, "0.9.1"), same).toBe(false);
+});
+describe("reading a release", () => {
+  test("takes the installer, not the zip", () => expect(readRelease(release())).toEqual({ version: "1.2.0", notes: "- faster", installer: { url: URL_, size: file.length, sha256: sha } }));
+  test("trusts no other address, name or missing checksum", () => {
+    for (const bad of [{ browser_download_url: "https://evil.example/Peripheral-Hub-Setup-1.2.0.exe" }, { browser_download_url: URL_.replace("kapreii", "someone") }, { digest: null }, { digest: "md5:1" }, { name: "Setup.exe" }, { browser_download_url: URL_.replace("download/", "download/../../../../x/") }])
+      expect(readRelease(release({}, bad))?.installer, JSON.stringify(bad)).toBeNull();
+    for (const junk of [null, 3, {}, { tag_name: 5 }, release({ draft: true }), release({ prerelease: true })]) expect(readRelease(junk)).toBeNull();
+  });
+});
+describe("checking and installing", () => {
+  const make = (over: Partial<Parameters<typeof createUpdater>[0]> = {}) => {
+    const started: string[] = [], asked: string[] = [], dir = mkdtempSync(join(tmpdir(), "hub-up-"));
+    const u = createUpdater({ current: "0.9.1", dir, getJson: async (url) => { asked.push(url); return { status: 200, body: release() }; },
+      download: async (_url, onBytes) => { onBytes(file.subarray(0, 5)); onBytes(file.subarray(5)); }, start: async (path) => { started.push(path); }, ...over });
+    return { u, started, asked, dir };
+  };
+  test("asks only the hub's own repository", async () => { const { u, asked } = make(); await u.check(); expect(asked).toEqual([LATEST]); expect(LATEST).toBe("https://api.github.com/repos/kapreii/peripheral-hub/releases/latest"); });
+  test("says what is true", async () => {
+    expect(await make().u.check()).toEqual({ state: "available", version: "1.2.0", notes: "- faster" });
+    expect(await make({ current: "1.2.0" }).u.check()).toEqual({ state: "current" });
+    expect(await make({ getJson: async () => ({ status: 404, body: {} }) }).u.check()).toEqual({ state: "current" });
+    expect(await make({ getJson: async () => ({ status: 403, body: {} }) }).u.check()).toMatchObject({ state: "error", error: expect.stringMatching(/later/) });
+    expect(await make({ getJson: async () => { throw new Error("ENOTFOUND"); } }).u.check()).toMatchObject({ state: "error", error: expect.stringMatching(/connection/i) });
+    expect(await make({ getJson: async () => ({ status: 200, body: release({ assets: [] }) }) }).u.check()).toMatchObject({ state: "error", error: expect.stringMatching(/github\.com/) });
+  });
+  test("downloads, checks the file and starts exactly that file", async () => {
+    const { u, started } = make(), seen: number[] = [];
+    await u.check(); await u.install((p) => seen.push(p));
+    expect(started).toHaveLength(1); expect(readFileSync(started[0])).toEqual(Buffer.from(file)); expect(seen.at(-1)).toBe(100);
+  });
+  test("a changed, cut off or oversized file is never started, and not kept", async () => {
+    for (const bytes of [new TextEncoder().encode("the installeR"), file.subarray(0, 4), new Uint8Array(file.length + 9)]) {
+      const { u, started, dir } = make({ download: async (_u, on) => on(bytes) });
+      await u.check(); await expect(u.install(() => {})).rejects.toThrow(/damaged/); expect(started).toEqual([]); expect(readdirSync(dir)).toEqual([]);
+    }
+  });
+  test("nothing is installed without a check first, or twice at once", async () => {
+    const { u, started } = make(); await expect(u.install(() => {})).rejects.toThrow();
+    await u.check(); await Promise.allSettled([u.install(() => {}), u.install(() => {})]); expect(started).toHaveLength(1);
+  });
+});

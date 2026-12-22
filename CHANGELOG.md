@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0 (2026-12-22)
+
+- An installer, and **Check for updates** in Settings, which gets new versions from the releases on GitHub
+- Pointing at the keyboard or mouse on the home screen lifts it, and both have a soft light under them in the theme's color
+- Only the pictures open a device now, not the text under them
+- The Lycan's screen follows mouse.xyz: Click debounce in six levels with a DIY switch for exact times, Axis Sync, and Motion Sync, angle snapping and wheel debounce under More settings
+- The report rate is only tracked after pressing Track reports, and can be stopped again
+- Keyboards and mice of any brand lie on the desk themselves. With an open driver you can now also change every DPI stage, the buttons, lighting, sensor angle and more
+- Coming back to the hub reads the mouse again, so changes made on mouse.xyz show up
+
 ## 0.9.0 (2026-12-22)
 
 - The home screen is a still picture and costs next to nothing while you type or move the mouse

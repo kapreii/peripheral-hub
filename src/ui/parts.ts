@@ -26,13 +26,13 @@ export function slider(edit: string, label: string, o: SliderOpts): string {
 }
 
 /** A slider that snaps to a fixed list of values (polling rates, lift-off levels). */
-export function stepped(edit: string, label: string, values: readonly number[], current: number | null, unit: string, extra = ""): string {
+export function stepped(edit: string, label: string, values: readonly number[], current: number | null, unit: string, extra = "", unlisted = "unknown"): string {
   const id = `p-${edit}${extra.replace(/data-|\W/g, "")}`;
   const idx = Math.max(0, current === null ? 0 : values.indexOf(current));
   const ticks = values.map((v) => `<span>${v}</span>`).join("");
   return `<div class="control"><span class="label">${esc(label)}</span><div class="slider-row"><div class="stepper">
 <input type="range" data-edit="${edit}" data-pair="${id}" ${extra} data-values="${values.join(",")}" data-unit="${esc(unit)}" min="0" max="${values.length - 1}" step="1" value="${idx}" style="--pct:${pct(idx, 0, values.length - 1)}" aria-label="${esc(label)}"><div class="ticks">${ticks}</div></div>
-<output data-label="${id}" class="readout">${current === null ? "unknown" : `${current}${esc(unit)}`}</output></div></div>`;
+<output data-label="${id}" class="readout">${current === null ? unlisted : `${current}${esc(unit)}`}</output></div></div>`;
 }
 
 export function toggle(edit: string, label: string, on: boolean, extra = ""): string {
@@ -63,9 +63,11 @@ export const MOUSE_3D = `<svg class="mouse3d" viewBox="0 0 200 320" aria-hidden=
 </svg>`;
 
 /** Click and report-rate tester; the numbers are filled in while the mouse moves (live/painter.ts). */
-export const MOUSE_TESTER = `<div class="tester-mouse" data-tester="mouse">
-<dl class="numbers"><div><dt>Reports reaching the hub</dt><dd><b data-rate>–</b> <span>per second</span></dd></div>
-<div><dt>Highest so far</dt><dd><b data-rate-max>–</b> <span>per second</span></dd></div>
-<div><dt>Clicks</dt><dd><b data-clicks>0</b></dd></div>
-<div><dt>Fastest double click</dt><dd><b data-gap>–</b> <span>ms</span></dd></div></dl>
-<p class="hint">Move the mouse quickly in circles to see its report rate. Windows and the window itself can lower this number, so a reading under the set rate is normal. A gap under about 40 ms between two clicks you made as one means the switch is bouncing: raise the debounce.</p></div>`;
+/** Clicks are counted by themselves; the report rate only while you ask for it, since it means looking at every single report. */
+export const mouseTester = (tracking: boolean) => `<div class="tester-mouse" data-tester="mouse">
+<dl class="numbers"><div><dt>Clicks</dt><dd><b data-clicks>0</b></dd></div>
+<div><dt>Fastest double click</dt><dd><b data-gap>–</b> <span>ms</span></dd></div>
+${tracking ? `<div><dt>Reports now</dt><dd><b data-rate>–</b> <span>per second</span></dd></div>
+<div><dt>Highest so far</dt><dd><b data-rate-max>–</b> <span>per second</span></dd></div>` : ""}</dl>
+<button class="track" data-action="track" aria-pressed="${tracking}">${tracking ? "Stop tracking" : "Track reports"}</button>
+<p class="hint">${tracking ? "Move the mouse quickly in circles. Windows and the window itself can lower this number, so a reading under the set rate is normal." : "A gap under about 40 ms between two clicks you made as one means the switch is bouncing: raise the click debounce."}</p></div>`;

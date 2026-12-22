@@ -11,6 +11,7 @@ import { applyGeneric, bestInterface, genericKeyboard, genericMouse, type Generi
 import { shortcutFromEvent } from "./core/usb-keys.ts";
 import type { LatestFirmware } from "./core/firmware-source.ts";
 import type { PhotoRequest } from "./core/photos.ts";
+import type { UpdateView } from "../electron/updater.ts";
 import type { Photo, PhotoQuery } from "../electron/photo-service.ts";
 import { LycanClient } from "./drivers/lycan/client.ts";
 import { REPORT_ID as LYCAN_REPORT, type LycanEdit } from "./drivers/lycan/protocol.ts";
@@ -61,6 +62,10 @@ declare global {
       /** Starting, closing and the tray. Saving answers with what is true afterwards. */
       settings?(): Promise<AppView>;
       saveSettings?(change: Partial<AppView> & { ground?: string }): Promise<AppView>;
+      checkUpdate?(): Promise<UpdateView>;
+      /** Answers with what went wrong, or null when the installer runs and the hub is about to close. */
+      installUpdate?(): Promise<string | null>;
+      onUpdateProgress?(run: (percent: number) => void): void;
       /** The window is about to go away: `run` finishes what is still being saved. */
       onFinish?(run: () => Promise<void>): void;
     };
@@ -98,7 +103,7 @@ function listen<T extends Event>(on: EventTarget, type: string, run: (e: T) => v
 const onPointer = (e: PointerEvent) => painter.pointer(e), onRaw = (e: PointerEvent) => painter.raw(e), onWheel = (e: WheelEvent) => painter.wheel(e);
 function followPointer(yes: boolean) {
   for (const type of ["pointerdown", "pointerup", "pointermove"]) listen(window, type, onPointer, yes, { capture: true });
-  listen(window, "pointerrawupdate", onRaw, yes);
+  listen(window, "pointerrawupdate", onRaw, painter.watchesReports);
   listen(window, "wheel", onWheel, yes, { passive: true });
 }
 
@@ -372,7 +377,7 @@ let otherClient: GenericClient | null = null;
 const otherQueue = new JobQueue();
 async function refreshOthers() {
   const raw = await window.hub?.listDevices?.().catch(() => []) ?? [];
-  const others = listDevices(raw).filter((d) => !identify(d.vendorId, d.productId)); // those have their own place on the desk
+  const others = withNames(listDevices(raw).filter((d) => !identify(d.vendorId, d.productId))); // those have their own place on the desk
   if (JSON.stringify(others) === JSON.stringify(model.others ?? [])) return;
   model.others = others;
   if (model.view === "home") draw();
@@ -394,15 +399,32 @@ async function connectOther(device: AnyDevice): Promise<{ client: GenericClient;
 }
 const within = <T>(ms: number, run: Promise<T>) => Promise.race([run, new Promise<never>((_, no) => setTimeout(() => no(new Error("It did not answer. If it is wireless, wake it up and open it again.")), ms))]);
 
+/** Many devices only call themselves "USB Receiver". Once a driver has read the real name, the hub keeps it. */
+const names: Record<string, { brand: string; name: string }> = (() => { try { return JSON.parse(localStorage.getItem("names") ?? "{}") ?? {}; } catch { return {}; } })();
+const withNames = (list: AnyDevice[]) => list.map((d) => typeof names[d.id]?.name === "string" ? { ...d, brand: String(names[d.id].brand ?? ""), name: names[d.id].name } : d);
+function learnName(device: AnyDevice, { brand, name }: { brand?: string; name?: string }) {
+  if (!name?.trim() || !brand?.trim()) return;
+  const short = name.toLowerCase().startsWith(brand.toLowerCase()) ? name.slice(brand.length).trim() : name.trim();
+  if (!short || (device.brand === brand && device.name === short)) return;
+  names[device.id] = { brand, name: short };
+  Object.assign(device, names[device.id]);
+  try { localStorage.setItem("names", JSON.stringify(names)); } catch { /* it is read again next time */ }
+  model.others = withNames([...(model.others ?? [])]);
+  void loadPhoto(device.id);
+}
+
 let otherKind: "mouse" | "keyboard" = "mouse";
 async function readOther(o: OtherView) {
-  const status = await within(8000, otherClient!.readStatus());
+  const status = await within(8000, otherClient!.readStatus()) as { brand?: string; name?: string };
+  o.status = status;
+  learnName(o.device, status);
   const read = otherKind === "mouse" ? genericMouse(status as never, otherClient!) : genericKeyboard(status as never, otherClient!);
   Object.assign(o, read);
 }
 async function openOther(device: AnyDevice) {
   const o: OtherView = { device, loading: true, error: null, note: null, facts: [], controls: null };
   model.other = o; model.view = "other";
+  mouseUi.tracking = false;
   painter.resetTester();
   draw();
   await otherQueue.add("open", async () => {
@@ -431,7 +453,7 @@ async function writeOther(id: string, value: string, checked: boolean) {
     if (!otherClient) return problem("The device is not connected any more.");
     note("Saving…");
     try {
-      await within(8000, applyGeneric(otherClient, id, value, checked));
+      await within(8000, applyGeneric(otherClient, id, value, checked, o.status));
       await readOther(o);
       const now = o.controls?.find((c) => c.id === id);
       const want = now?.kind === "toggle" ? checked : now?.kind === "choice" ? value : Number(value);
@@ -590,6 +612,20 @@ root.addEventListener("click", async (e) => {
       model.app = await window.hub?.settings?.().catch(() => null) ?? model.app; // Windows may have changed its mind meanwhile
       if (model.view === "settings") draw();
       break;
+    case "update-check": {
+      const show = (u: UpdateView | null) => { model.update = u; if (model.view === "settings") draw(); };
+      show({ state: "checking" });
+      show(await window.hub!.checkUpdate!().catch((e: Error): UpdateView => ({ state: "error", error: e.message })));
+      break;
+    }
+    case "update-install": {
+      const u = model.update;
+      if (u?.state !== "available") break;
+      model.update = { state: "downloading", version: u.version, percent: 0 }; draw();
+      const wrong = await window.hub!.installUpdate!().catch((e: Error) => e.message);
+      if (wrong) { model.update = { state: "error", error: wrong }; draw(); }
+      break;
+    }
     case "settings-back":
       model.view = settingsFrom === "keyboard" && !model.keyboard || settingsFrom === "mouse" && !model.mouse ? "home" : settingsFrom;
       draw();
@@ -601,7 +637,7 @@ root.addEventListener("click", async (e) => {
       break;
     }
     case "open-keyboard": model.view = "keyboard"; draw(); break;
-    case "open-mouse": model.view = "mouse"; painter.resetTester(); draw(); break;
+    case "open-mouse": model.view = "mouse"; mouseUi.tracking = false; mouseUi.diy = undefined; painter.resetTester(); draw(); break;
     case "home": model.view = "home"; mouseUi.capturing = null; draw(); if (otherClient) void otherQueue.add("close", closeOther); break;
     case "open-other": {
       const device = model.others?.find((o) => o.id === d.id);
@@ -625,7 +661,7 @@ root.addEventListener("click", async (e) => {
       await mouseWrite("stages", () => { const s = model.mouse?.state; if (!s) return null; const count = s.stageCount + by; return { kind: "stageCount", count, active: Math.min(s.activeStage, count - 1) }; });
       break;
     }
-    case "debounce-level": { const press = Number(d.press), release = Number(d.release); await mouseWrite("debounce", () => ({ kind: "debounce", press, release })); break; }
+    case "track": mouseUi.tracking = !mouseUi.tracking; painter.resetRate(); draw(); break;
     case "capture-cancel": mouseUi.capturing = null; draw(); break;
     case "dpi-preset": {
       const { stage, value } = d;
@@ -827,6 +863,7 @@ root.addEventListener("change", async (e) => {
       if (checked) { photoAsked.clear(); loadPhotos(); } else { photoAsked.clear(); model.photos = {}; draw(); }
       return;
     case "deskColor": remembered.desk = el.value; remember(); return draw();
+    case "diy": mouseUi.diy = checked; return draw();
     case "openAtLogin": case "startHidden": case "closeToTray":
       try { model.app = await window.hub!.saveSettings!({ [edit]: checked }); } catch { problem("Windows did not accept that. Nothing was changed."); }
       return draw();
@@ -957,12 +994,13 @@ window.addEventListener("pointerup", endPress);
 window.addEventListener("pointercancel", endPress);
 window.addEventListener("blur", endPress);
 
-// Back from another window: the profile may have been switched, or Wootility used, in the meantime.
+// Back from another window: Wootility or mouse.xyz may have changed something in the meantime.
 let leftAt = 0;
 window.addEventListener("blur", () => { leftAt = Date.now(); });
 window.addEventListener("focus", () => {
-  if (!leftAt || Date.now() - leftAt < 1500 || !model.keyboard?.configurable || keyboardQueue.busy) return;
-  void keyboardQueue.add("refresh", () => refreshKeyboard(lastFound.keyboard));
+  if (!leftAt || Date.now() - leftAt < 1500) return;
+  if (model.keyboard?.configurable && !keyboardQueue.busy) void keyboardQueue.add("refresh", () => refreshKeyboard(lastFound.keyboard));
+  if (model.mouse?.configurable && !mouseQueue.busy) void mouseQueue.add("refresh", () => refreshMouse(lastFound.mouse));
 });
 
 // The battery level: read again every minute, but only while someone can see it.
@@ -986,6 +1024,11 @@ document.addEventListener("visibilitychange", () => { void followKeys(); void re
 window.hub?.onFinish?.(async () => {
   (document.activeElement as HTMLElement | null)?.blur();
   await Promise.all([keyboardQueue.idle(), mouseQueue.idle(), otherQueue.idle()]);
+});
+window.hub?.onUpdateProgress?.((percent) => {
+  if (model.update?.state !== "downloading") return;
+  model.update.percent = percent;
+  if (model.view === "settings") draw();
 });
 window.hub?.settings?.().then((app) => { model.app = app; if (model.view === "settings") draw(); }, () => {});
 

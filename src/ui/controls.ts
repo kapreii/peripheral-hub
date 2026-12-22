@@ -1,6 +1,6 @@
 import { positionToDpi } from "./scale.ts";
 import type { LycanSnapshot } from "../drivers/lycan/client.ts";
-import { actionParts, BUTTON_SLOTS } from "../drivers/lycan/protocol.ts";
+import { actionParts, BUTTON_SLOTS, DEBOUNCE_LEVELS } from "../drivers/lycan/protocol.ts";
 import type { LycanAction, LycanButton, LycanEdit } from "../drivers/lycan/protocol.ts";
 
 /** Turns a changed mouse control (its data-* attributes, value and checked state) into one edit. */
@@ -30,6 +30,7 @@ export function editFromControl(
     case "debouncePress": return num((press) => ({ kind: "debounce", press, release: mouse?.debounce.release ?? 10 }));
     case "debounceRelease": return num((release) => ({ kind: "debounce", press: mouse?.debounce.press ?? 5, release }));
     case "wheelDebounce": return num((ms) => ({ kind: "wheelDebounce", ms }));
+    case "clickDebounce": return num((level) => { const [press, release] = DEBOUNCE_LEVELS[level - 1]; return { kind: "debounce", press, release }; });
     case "motionSync": case "angleSnap": case "competitive": return { kind: data.edit, on: checked };
     case "fireInterval": case "fireCount": {
       const button = data.button as LycanButton, now = mouse?.bindings[BUTTON_SLOTS.indexOf(button)] ?? "";

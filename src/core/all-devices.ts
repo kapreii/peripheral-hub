@@ -9,6 +9,7 @@ const BRANDS: Record<number, string> = {
   0x046d: "Logitech", 0x1532: "Razer", 0x1b1c: "Corsair", 0x1038: "SteelSeries", 0x0951: "HyperX", 0x045e: "Microsoft", 0x05ac: "Apple",
   0x3434: "Keychron", 0x31e3: "Wooting", 0x33e4: "G-Wolves", 0x0b05: "ASUS", 0x1e7d: "ROCCAT", 0x3710: "Pulsar", 0x361d: "Finalmouse",
   0x373b: "ATK", 0x36a7: "WLMouse", 0x3367: "Endgame Gear", 0x3057: "VAXEE", 0x2516: "Cooler Master", 0x17ef: "Lenovo", 0x413c: "Dell",
+  0x3770: "Hitscan", 0x37b0: "Lamzu", 0x3879: "WALLHACK", 0x3837: "MCHOSE", 0x260d: "Dareu", 0x24ae: "Rapoo", 0x264a: "Thermaltake", 0x03f0: "HyperX", 0x2dc8: "8BitDo", 0x2fe3: "moddoMOUSE",
 };
 const hex4 = (n: number) => n.toString(16).padStart(4, "0");
 const clean = (s: string) => s.replace(/[\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim();

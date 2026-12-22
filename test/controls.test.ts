@@ -39,6 +39,8 @@ test("the newer mouse settings", () => {
   expect(e({ edit: "debouncePress" }, "7")).toEqual({ kind: "debounce", press: 7, release: 10 });
   expect(e({ edit: "debounceRelease" }, "20")).toEqual({ kind: "debounce", press: 5, release: 20 });
   expect(e({ edit: "wheelDebounce" }, "30")).toEqual({ kind: "wheelDebounce", ms: 30 });
+  const levels = ["0", "1", "2", "3", "4", "5"].map((i) => e({ edit: "clickDebounce", values: "1,2,3,4,5,6" }, i));
+  expect(levels).toEqual([[3, 10], [5, 10], [10, 15], [10, 20], [15, 25], [15, 40]].map(([press, release]) => ({ kind: "debounce", press, release })));
   for (const k of ["motionSync", "angleSnap", "competitive"]) expect(e({ edit: k }, "", true)).toEqual({ kind: k, on: true });
 });
 test("X and Y change alone when a stage is split, together otherwise", () => {

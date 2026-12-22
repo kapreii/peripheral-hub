@@ -40,8 +40,8 @@ Single values are written as `[v, 0x55 - v]`.
 | Sensor angle | 191 then 189 | enable = 1, then signed degree (two's complement) |
 | DPI (3955 sensor) | 6912 + 6·stage | X−1 and Y−1 as 16-bit little-endian, bits 16-17 in byte 4, then check byte |
 | Sensor center position | 6984 then 6986 | enable = 1, then `v ≤ 0 ? −v : 100 + v` |
-| Debounce press / release | 169 / 229 | ms, 0-30 / 0-40 |
-| Wheel debounce | 227 | ms, 0-245 |
+| Debounce press / release | 169 / 229 | ms, 0-30 / 0-40. mouse.xyz's Click Debounce levels are the pairs 3/10, 5/10, 10/15, 10/20, 15/25, 15/40; its DIY switch sets them freely |
+| Wheel debounce | 227 | ms, 0-245. |
 | Motion Sync / angle snapping / competitive | 171 / 175 / 225 | 0 or 1 |
 
 More button types since 0.7: 4 rapid fire (interval ms, count), 5 keyboard or media key (its data at 256 + 32·slot), 7 polling-rate cycle, 11 wheel (0x100 up, 0x200 down).

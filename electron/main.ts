@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
+import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -6,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fits, keepsRunning, merge, parse, startsHidden, STARTUP_ARG, type AppSettings } from "./app-settings.ts";
 import { allowHidDevice, isAppPage, pickHidDevice } from "./device-policy.ts";
 import { createPhotoService } from "./photo-service.ts";
+import { createUpdater } from "./updater.ts";
 import { createFirmwareService } from "../src/core/firmware-service.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +29,30 @@ async function fetchPublic(url: string) {
   if (Number(res.headers.get("content-length") ?? 0) > 20_000_000) throw new Error("too large");
   return { url: res.url || url, bytes: new Uint8Array(await res.arrayBuffer()) };
 }
+
+/** Looks for a newer version on GitHub, and installs it. Both only after a click in Settings. */
+const agent = () => ({ "user-agent": `peripheral-hub/${app.getVersion()} (update)` });
+const updater = () => createUpdater({
+  current: app.getVersion(), dir: join(app.getPath("temp"), "peripheral-hub-update"),
+  getJson: async (url) => {
+    const res = await net.fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(15_000), headers: { ...agent(), accept: "application/vnd.github+json" } });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  },
+  download: async (url, onBytes) => {
+    const res = await net.fetch(url, { credentials: "omit", cache: "no-store", headers: agent() });
+    if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}). Try again later.`);
+    for (const reader = res.body.getReader(); ;) { const { done, value } = await reader.read(); if (done) return; await onBytes(value); }
+  },
+  start: async (path) => {
+    if (process.platform !== "win32") throw new Error("Updates only install on Windows.");
+    if (win) await finishSaving(win);
+    // Silent, and the installer opens the hub again when it is done.
+    const child = spawn(path, ["--updated", "/S", "--force-run"], { detached: true, stdio: "ignore" });
+    await new Promise<void>((ok, no) => { child.once("spawn", ok); child.once("error", no); });
+    child.unref();
+    setTimeout(() => app.quit(), 300);
+  },
+});
 
 /**
  * Every HID interface Windows knows. The page's own device list leaves out plain keyboards and mice, so this
@@ -197,6 +223,12 @@ if (!app.requestSingleInstanceLock()) {
       win?.setBackgroundColor(settings.ground);
       updateTray();
       return settingsView();
+    });
+
+    const updates = updater();
+    ipcMain.handle("update:check", () => updates.check());
+    ipcMain.handle("update:install", async (e) => {
+      try { await updates.install((percent) => { if (!e.sender.isDestroyed()) e.sender.send("update:progress", percent); }); return null; } catch (err) { return (err as Error).message; }
     });
 
     if (startsHidden(process.argv, settings)) updateTray(); else createWindow();

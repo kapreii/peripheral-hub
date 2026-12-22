@@ -186,7 +186,7 @@ await scenario("typing: a refused number shows why and goes back", "", async ({ 
 await scenario("unplug: pulling the cable mid-save, then plugging back in, recovers", "", async ({ pg, set }) => {
   await set('input[data-edit="tachyon"]', true); await sleep(20);
   await pg.evaluate(() => window.__plug(false)); await sleep(6000);
-  const gone = await pg.$eval("#app", (e) => /Not detected/.test(e.innerText));
+  const gone = await pg.$eval("#app", (e) => !/Wooting/.test(e.innerText));
   await pg.evaluate(() => window.__plug(true)); await sleep(2500);
   const back = !!(await pg.$(".kb .key")) || !!(await pg.$('[data-action="open-keyboard"]'));
   return { pass: gone && back, detail: `gone ${gone}, back ${back}` };

@@ -15,7 +15,7 @@ const mouse = new FakeLycan() as FakeLycan & { productId: number };
 Object.defineProperty(mouse, "productId", { value: 0x4719 });
 mouse.collections = [{ usagePage: 0xff02, usage: 1, featureReports: [], inputReports: [{ reportId: 8, items: [{ reportSize: 8, reportCount: 16 }] }], outputReports: [{ reportId: 8, items: [{ reportSize: 8, reportCount: 16 }] }], children: [] }] as never;
 const M = mouse.memory;
-M[0] = 1; M[2] = 3; M[4] = 1; M[10] = 3; M[173] = 9; // 1000 Hz, 3 DPI stages, 2nd active, 1.2 mm lift-off, sleep 90 s
+M[0] = 1; M[2] = 3; M[4] = 1; M[10] = 3; M[173] = 9; M[169] = 3; M[229] = 10; M[227] = 30; // 1000 Hz, 3 DPI stages, 2nd active, 1.2 mm lift-off, sleep 90 s
 [800, 1600, 3200].forEach((dpi, i) => M.set(dpiStageBytes(dpi, dpi), 6912 + i * 6));
 [1, 2, 4, 8, 16].forEach((p, i) => M.set([1, p, 0, (0x54 - p) & 255], 96 + i * 4)); // left, right, wheel, back, forward
 mouse.silent = query.get("mouse") === "asleep";
@@ -130,10 +130,14 @@ const file = async (name: string) => { const i = new Image(); i.src = `./photos/
 // The program's own settings, kept the way the desktop shell keeps them.
 const appSettings = { openAtLogin: false, startHidden: false, closeToTray: false, blockedByWindows: false };
 const asked: unknown[] = [];
+let progress: (percent: number) => void = () => {};
 Object.assign(window, { __app: appSettings, __saved: asked });
 window.hub = {
   settings: async () => ({ ...appSettings }),
   saveSettings: async (change) => { asked.push(change); const { ground: _, ...rest } = change; Object.assign(appSettings, rest); return { ...appSettings }; },
+  checkUpdate: async () => { await new Promise((r) => setTimeout(r, 60)); return query.has("update") ? { state: "available", version: "9.9.9", notes: "- Something new" } : { state: "current" }; },
+  installUpdate: async () => { for (const p of [10, 60, 100]) { progress(p); await new Promise((r) => setTimeout(r, 60)); } return "The download arrived damaged, so it was not started. Try again."; },
+  onUpdateProgress: (run) => { progress = run; },
   onFinish: (run) => { Object.assign(window, { __finish: run }); },
   photo: async (q) => {
     photoCalls.push({ name: q.name, color: q.color });
@@ -156,7 +160,7 @@ window.hub = {
 Object.defineProperty(navigator, "hid", {
   configurable: true,
   value: {
-    getDevices: async () => (plugged ? (query.has("digital") ? [device, mouse] : [analog, device, mouse]) : [mouse]),
+    getDevices: async () => (query.has("brands") ? [] : plugged ? (query.has("digital") ? [device, mouse] : [analog, device, mouse]) : [mouse]),
     addEventListener(type: string, fn: () => void) { plugEvents[type] = fn; },
     requestDevice: async () => [device],
   },

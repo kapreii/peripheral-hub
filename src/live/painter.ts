@@ -53,6 +53,8 @@ export class Painter {
   /** Does this screen show keys, or the mouse? The home screen shows neither, so there is nothing to follow. */
   watchesKeys = false;
   watchesPointer = false;
+  /** Is the report rate on screen? Only then is every single report looked at. */
+  get watchesReports() { return this.rateEl !== null; }
 
   /** Something changed: run until everything has come to rest. */
   wake() {
@@ -202,5 +204,6 @@ export class Painter {
     if (hz > this.rateMax) { this.rateMax = Math.round(hz / 10) * 10; this.paintNumbers(); }
     this.rateTimer = setTimeout(this.paintRate, 125);
   };
+  resetRate() { this.rateMax = 0; }
   resetTester() { this.rateMax = 0; this.clicks = 0; this.bestGap = null; }
 }

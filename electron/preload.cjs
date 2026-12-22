@@ -9,5 +9,8 @@ contextBridge.exposeInMainWorld("hub", {
   onDevicesChanged: (run) => { ipcRenderer.on("devices:changed", () => run()); },
   settings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (change) => ipcRenderer.invoke("settings:save", change),
+  checkUpdate: () => ipcRenderer.invoke("update:check"),
+  installUpdate: () => ipcRenderer.invoke("update:install"),
+  onUpdateProgress: (run) => { ipcRenderer.on("update:progress", (_e, percent) => run(percent)); },
   onFinish: (run) => { ipcRenderer.on("hub:finish", async () => { try { await run(); } finally { ipcRenderer.send("hub:finished"); } }); },
 });

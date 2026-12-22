@@ -1,6 +1,6 @@
 # <img src="build/icon.svg" width="44" align="center" alt=""> Peripheral Hub
 
-**One free Windows program for your keyboard and your mouse.** It replaces two separate configuration websites, Wootility for the Wooting 60HE and mouse.xyz for the G-Wolves Lycan 8K, and it also finds and tests keyboards and mice of other brands.
+**One free Windows program for gaming keyboards and mice, whatever the brand.** Every maker has its own website or app for its settings. This hub finds what you have plugged in and puts it on one desk.
 
 It is a normal desktop program: no browser tab, no account, no background server, no telemetry. It talks to your devices directly over USB, and saves settings on the devices themselves.
 
@@ -15,26 +15,31 @@ The pictures show simulated devices. In the program you see photos of your own, 
 
 > **Unofficial.** This is a hobby project and not affiliated with or endorsed by Wooting, G-Wolves or any other brand named here. It writes settings to your hardware, so use it at your own risk, and try one small change first.
 
-## Get it running
+## Get it
 
-You need Windows 10 or 11 (64-bit) and an up-to-date [Node.js](https://nodejs.org) (the current 22, 24 or newer).
+You need Windows 10 or 11 (64-bit).
 
-```
-git clone https://github.com/kapreii/peripheral-hub.git
-cd peripheral-hub
-npm install
-npm start
-```
+1. Download **Peripheral-Hub-Setup** from the [newest release](https://github.com/kapreii/peripheral-hub/releases/latest) and run it. It installs for your own account, in `%localappdata%\Programs\peripheral-hub`, and needs no administrator rights.
+2. Windows SmartScreen may warn, because the program isn't code-signed: choose **More info**, then **Run anyway**.
 
-To make a program folder you can keep and run without Node:
+Later versions come through **Settings > Check for updates**. If you would rather not install anything, the zip in the same release runs from any folder.
 
-```
-npm run package:win
-```
+Close Wootility, mouse.xyz and similar pages while you use the hub. Two programs talking to one device at the same time can interfere. Those pages read a device once, when they connect, so press their Refresh button or reconnect to see what the hub changed.
 
-That puts a zip in `release/`. Unzip it anywhere and start **Peripheral Hub.exe**. Windows SmartScreen may warn the first time, because the exe isn't code-signed: choose **More info**, then **Run anyway**.
+## Which devices work
 
-Close Wootility and mouse.xyz while you use the hub. Two programs talking to one device at the same time can interfere.
+Every maker uses its own way of talking to its devices, so finding a device and changing its settings are two different things.
+
+| | What you get |
+|---|---|
+| **Wooting 60HE (ARM), 60HE+, 60HE v2** and **G-Wolves Lycan 8K** | Their own screens with nearly everything the maker's website offers |
+| **Brands with an open driver** (below) | The settings that driver can read and change for your model, such as DPI stages, polling rate, buttons, debounce, lift-off, sensor switches, lighting and profiles |
+| **Everything else** | It is found and shown, and you can test its keys, buttons and report rate |
+
+Open drivers come from the [OpenMouse project](https://github.com/OpenMouse-Project). Which models each one covers differs per brand.
+
+- **Mice:** 8BitDo, A4Tech, AJAZZ, Amkette, Angry Miao, ASUS, ATK / VXE, Attack Shark, AULA, Bloody, Cooler Master, Corsair, Dareu, Darmoshark, Delux, Endgame Gear, Fantech, Finalmouse, Glorious, GravaStar, G-Wolves, HECATE, Hitscan, HyperX, Incott, Keychron, Lamzu, LEOBOG, Logitech, MCHOSE, Microsoft, moddoMOUSE, Motospeed, Ninjutso, Orbital, Pulsar, Rapoo, RAWM, Razer, Redragon, ROCCAT, Ryunix, Scyrox, SteelSeries, Teevolution, Thermaltake, VAXEE, VGN, WALLHACK, WLMouse, Wooting, Xiaomi, Zaunkoenig and others
+- **Keyboards:** AJAZZ, Arbiter Studio, ATK, Attack Shark, AULA, Glorious, Holtek, Keychron, Kochi, Logitech, MCHOSE, Razer, Redragon, SteelSeries, Wooting, Wuque Studio, and any board with VIA firmware
 
 ## What it can do
 
@@ -56,12 +61,12 @@ Laid out like Wootility: tabs on the left, a picture of your keyboard on top (it
 - **Firmware check:** compares your firmware with the newest one named in Wooting's public release notes. Install updates with Wootility.
 
 ### G-Wolves Lycan 8K (3955)
-- A picture that lights the button you press, with a report-rate meter and a double-click tester
+- A picture that lights the button you press, a double-click tester, and a report-rate meter you can switch on
 - Battery level and charging state (refreshes every minute)
 - Polling rate: 125 to 8000 Hz
-- DPI: 1 to 7 stages from 1 to 40000 DPI, with presets. X and Y can differ per stage
+- DPI: 1 to 7 stages from 1 to 40000 DPI, with presets. Axis Sync off sets X and Y apart
 - Buttons: each of the 5 can be a mouse button, DPI or polling switch, scroll, media key or app, rapid fire (time and clicks), a keyboard shortcut you press, or disabled. Left and right SPDT
-- Click filtering: press, release and wheel debounce, with the six levels mouse.xyz offers
+- Click debounce in the same six levels as mouse.xyz, or exact times with DIY. Wheel debounce is under More settings
 - Sensor: lift-off (0.7 to 1.6 mm), angle (-30° to +30°), center position (-100 to 101), Motion Sync, angle snapping, competitive mode
 - Power and range: sleep time (30 to 600 s) and long distance mode
 
@@ -71,7 +76,7 @@ If the mouse is asleep when the hub starts, move it and the hub picks it up.
 
 ### Other brands
 
-Under **Also plugged in** the hub lists every other keyboard and mouse Windows knows. Opening one gives you a key tester or a mouse tester. If the open-source OpenMouse project has a driver for it, you also get the settings that driver supports, for example polling rate, DPI, lift-off, Motion Sync, debounce, brightness or lighting effect.
+Your keyboard and mouse lie on the desk under their own name, whatever the brand, and further ones are listed below them. Opening one shows the settings its driver can change, and a tester for keys, buttons and clicks. After each change the hub reads the device again and says when it did not keep a value. Buttons can only be changed as long as one still does a left click.
 
 ### Settings (the cog in the corner)
 
@@ -88,7 +93,7 @@ Under **Also plugged in** the hub lists every other keyboard and mouse Windows k
 - **Gamepad** is shown but can't be changed. On Wooting boards it uses a separate profile system, and switching it on resets the keyboard. The open driver this hub uses calls those writes unsafe, so the tab explains this and points you to Wootility.
 - **Live travel** reads the same data stream as Wooting's own analog SDK. If your keyboard doesn't offer it, keys only show as up or down and the hub says so.
 - **Photos** exist for Wooting, G-Wolves, Keychron, LAMZU, Pulsar, Glorious, WLMouse and Razer, when the maker still lists the model. Otherwise the hub draws the device. Photos belong to their makers and are not part of this program.
-- **Other brands** use community drivers that were not tested here on real devices. The hub reads the device again after each change and says when a value was not kept.
+- **Other brands** use community drivers that were not tested on real devices with this hub. If yours works, or doesn't, an issue about it helps.
 - **The report-rate meter** counts what reaches the window. Windows can deliver less than the mouse sends.
 - Other Wooting boards (80HE, Two HE, UwU) are recognised but not changed: the hub only knows the 60HE's key positions, and writing with the wrong picture would remap the wrong keys. The picture is the ANSI layout.
 - The original 60HE comes in an AVR version and an ARM version. The hub can only change settings on ARM-based boards, and it tells you which one you have.
@@ -98,22 +103,27 @@ Under **Also plugged in** the hub lists every other keyboard and mouse Windows k
 
 ## Privacy
 
-The hub contacts the internet for two things only:
+The hub contacts the internet for three things only:
 
 - **wooting.io**, to read the public firmware release notes.
 - **Product photos.** It looks up the model name of your keyboard and mouse on the maker's own website and downloads the picture. Photos stay on your computer and are checked again after 30 days. You can switch this off in Settings.
+- **github.com**, to look for a newer version, only when you press **Check for updates**. An update is only started when its checksum is the one GitHub lists.
 
 It never sends serial numbers or anything you type.
 
 ## Change it
 
-Fork it, change what you like, and open a pull request if you want to share it. Bug reports and device logs are just as welcome.
+Fork it, change what you like, and open a pull request if you want to share it. Bug reports and device logs are just as welcome. You need an up-to-date [Node.js](https://nodejs.org) (the current 22, 24 or newer).
 
 ```
+git clone https://github.com/kapreii/peripheral-hub.git
+cd peripheral-hub
+npm install
+npm start              # build and open the hub
 npm test               # unit tests
 npm run e2e            # the real program against a simulated keyboard and mouse (Linux, needs Chrome)
 npm run build          # dist/ and dist-electron/
-npm run package:win    # Windows zip in release/
+npm run package:setup  # installer and zip in release/ (on Windows)
 npm run icon           # draws the icon again (needs rsvg-convert)
 ```
 
@@ -122,16 +132,18 @@ npm run icon           # draws the icon again (needs rsvg-convert)
 | `electron/` | The desktop shell: window, tray, start with Windows, photo downloads |
 | `src/drivers/wooting/` | Everything sent to the keyboard: actuation, Rapid Trigger, remapping, advanced keys, lights, profiles |
 | `src/drivers/lycan/` | Everything sent to the mouse, including the Left Click lock |
+| `src/core/generic.ts` | Turns any OpenMouse driver into settings on the screen |
 | `src/core/` | Finding devices, the job queue, firmware check, diagnostics |
 | `src/live/` | Live key travel and the mouse tester |
 | `src/ui/` | The screens. No framework: functions that return HTML |
 | `src/ui/themes.ts` | The themes. Each needs one line, and `npm test` checks that it is readable |
 | `test/`, `scripts/e2e/` | Unit tests, and the simulated devices for the end-to-end tests |
+| `.github/workflows/build.yml` | Tests every change on Windows with the real installer, and publishes a release for each version tag |
 | `docs/` | What is known about both USB protocols, and where each fact came from |
 
 **Something doesn't save?** On the keyboard screen, open **Diagnostics** at the bottom and press **Copy diagnostics**. Put the text in an [issue](https://github.com/kapreii/peripheral-hub/issues). It holds the settings traffic with your devices, never what you type or your keyboard's serial number.
 
-**Adding a device:** other Wooting boards need their key positions in `src/drivers/wooting/layout.ts`. Other G-Wolves mice need their own memory map, because addresses differ between models. Please only add writes that were confirmed on a real device.
+**Adding a device:** for a new brand, a driver in the [OpenMouse project](https://github.com/OpenMouse-Project) makes it work here too. Other Wooting boards need their key positions in `src/drivers/wooting/layout.ts`. Other G-Wolves mice need their own memory map, because addresses differ between models. Please only add writes that were confirmed on a real device.
 
 ## Credits and license
 

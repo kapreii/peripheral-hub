@@ -85,15 +85,9 @@ describe("home", () => {
     expect(q('[data-tile="keyboard"]')?.textContent).toMatch(/Not detected/);
   });
 
-  test("detected devices are clickable tiles that open their section", () => {
+  test("detected devices are shown by name", () => {
     show({ ...base, keyboard: kb(), mouse: ms() });
-    const k = q('[data-tile="keyboard"]')!;
-    const m = q('[data-tile="mouse"]')!;
-    expect(k.tagName).toBe("BUTTON");
-    expect(k.getAttribute("data-action")).toBe("open-keyboard");
-    expect(k.textContent).toContain("Wooting 60HE+");
-    expect(m.getAttribute("data-action")).toBe("open-mouse");
-    expect(m.textContent).toContain("G-Wolves Lycan");
+    expect(q('[data-tile="keyboard"]')!.textContent).toContain("Wooting 60HE+"); expect(q('[data-tile="mouse"]')!.textContent).toContain("G-Wolves Lycan");
   });
 
   test("the keyboard tile flags a firmware update", () => {
@@ -239,13 +233,36 @@ describe("mouse section", () => {
 
 describe("more mouse settings", () => {
   const mouse = (over: Partial<LycanSnapshot>, ui = {}) => show({ ...base, view: "mouse", mouse: ms({ state: { ...lycan, ...over } }), mouseUi: { split: [], capturing: null, ...ui } });
-  test("click filtering: press and release sliders, the official levels, and the wheel", () => {
-    mouse({});
-    expect(attrs(pair("debouncePress").range)).toEqual(["0", "30", "1", "5"]);
-    expect(attrs(pair("debounceRelease").range)).toEqual(["0", "40", "1", "10"]);
-    expect(attrs(pair("wheelDebounce").range)).toEqual(["0", "245", "1", "15"]);
-    expect(qa('[data-action="debounce-level"]').map((b) => `${b.dataset.press}/${b.dataset.release}`)).toEqual(["3/10", "5/10", "10/15", "10/20", "15/25", "15/40"]);
-    expect(q('[data-action="debounce-level"][aria-pressed="true"]')?.dataset.press).toBe("5");
+  const level = () => q('input[type="range"][data-edit="clickDebounce"]') as HTMLInputElement | null;
+  const diy = () => q('input[type="checkbox"][data-edit="diy"]') as HTMLInputElement;
+  test("one click debounce with G-Wolves' six levels", () => {
+    mouse({}); // 5 / 10 ms
+    expect(level()!.dataset.values).toBe("1,2,3,4,5,6"); expect(level()!.value).toBe("1"); expect(q(".hue-amber output")!.textContent).toBe("2");
+    expect(diy().checked).toBe(false); expect(q('[data-edit="debouncePress"], [data-edit="debounceRelease"]')).toBeNull();
+  });
+  test("DIY swaps the levels for exact press and release times, like on mouse.xyz", () => {
+    mouse({}, { diy: true }); expect(diy().checked).toBe(true); expect(level()).toBeNull();
+    expect(attrs(pair("debouncePress").range)).toEqual(["0", "30", "1", "5"]); expect(attrs(pair("debounceRelease").range)).toEqual(["0", "40", "1", "10"]);
+  });
+  test("times that fit no level show as DIY by themselves", () => {
+    mouse({ debounce: { press: 7, release: 33 } }); expect(diy().checked).toBe(true); expect(pair("debouncePress").number.value).toBe("7");
+    mouse({ debounce: { press: 7, release: 33 } }, { diy: false }); expect(level()).not.toBeNull(); expect(q(".hue-amber output")!.textContent).toBe("custom");
+  });
+  test("what mouse.xyz hides behind its arrow is under More settings", () => {
+    mouse({}); const more = q("details.more")!; expect(more.querySelector("summary")!.textContent).toBe("More settings");
+    for (const e of ["motionSync", "angleSnap", "wheelDebounce"]) { expect(more.querySelector(`[data-edit="${e}"]`), e).not.toBeNull(); expect(qa(`[data-edit="${e}"]`).every((x) => more.contains(x))).toBe(true); }
+  });
+  test("Axis Sync is on while X and Y are the same, and is what sets them apart", () => {
+    const axis = () => q('[data-stage="0"][data-axis]')!;
+    mouse({}); expect(axis().textContent).toBe("Axis Sync"); expect([axis().getAttribute("aria-pressed"), axis().dataset.action]).toEqual(["true", "dpi-split"]);
+    mouse({}, { split: [0] }); expect([axis().getAttribute("aria-pressed"), axis().dataset.action]).toEqual(["false", "dpi-split"]);
+    mouse({ stages: [{ x: 800, y: 400 }, { x: 800, y: 800 }] }); expect([axis().getAttribute("aria-pressed"), axis().dataset.action]).toEqual(["false", "dpi-join"]);
+  });
+  test("reports are only tracked after pressing the button, which then stops it again", () => {
+    mouse({}); expect(q("[data-rate], [data-rate-max]")).toBeNull();
+    expect(q('[data-action="track"]')!.textContent).toBe("Track reports"); expect(q("[data-clicks]")).not.toBeNull();
+    mouse({}, { tracking: true }); expect(q("[data-rate]")).not.toBeNull(); expect(q("[data-rate-max]")).not.toBeNull();
+    expect(q('[data-action="track"]')!.textContent).toBe("Stop tracking");
   });
   test("sensor switches", () => {
     mouse({});
@@ -285,19 +302,34 @@ describe("more mouse settings", () => {
   test("the picture and the live panel are there to test clicks, wheel and report rate", () => {
     mouse({});
     for (const c of ["left", "right", "middle", "back", "forward"]) expect(q(`.mouse3d [data-part="${c}"]`), c).not.toBeNull();
-    expect(q("[data-rate]")).not.toBeNull();
     expect(q("[data-clicks]")).not.toBeNull();
   });
 });
 
 describe("other brands on the home screen", () => {
   const other = { id: "1532:00b7", vendorId: 0x1532, productId: 0xb7, kind: "mouse" as const, brand: "Razer", name: "DeathAdder <V3>" };
-  test("every other keyboard and mouse is listed by name and can be opened", () => {
-    show({ ...base, others: [other] });
-    const b = q('[data-action="open-other"]')!;
-    expect(b.dataset.id).toBe("1532:00b7");
-    expect(b.textContent).toContain("Razer DeathAdder <V3>");
-    expect(qa(".tile")).toHaveLength(2);
+  const deskOf = (slot: string) => q(`[data-tile="${slot}"]`)!;
+  test("a mouse or keyboard of any brand lies on the desk like the rest", () => {
+    const board = { ...other, id: "3434:0b10", kind: "keyboard" as const, brand: "Keychron", name: "Q1 HE" };
+    show({ ...base, others: [other, board] });
+    expect(deskOf("mouse").querySelector<HTMLElement>('button[data-action="open-other"]')!.dataset.id).toBe("1532:00b7"); expect(deskOf("mouse").textContent).toContain("Razer DeathAdder <V3>");
+    expect(deskOf("keyboard").querySelector<HTMLElement>('button[data-action="open-other"]')!.dataset.id).toBe("3434:0b10");
+    expect(q(".others")).toBeNull(); expect(document.body.textContent).not.toMatch(/Not detected/);
+  });
+  test("further ones are listed below", () => {
+    const second = { ...other, id: "1:2", brand: "Hitscan", name: "Hyperlight" };
+    show({ ...base, mouse: ms(), others: [other, second] });
+    expect(deskOf("mouse").textContent).toContain("Lycan"); expect(qa(".others [data-action=\"open-other\"]").map((b) => b.dataset.id)).toEqual(["1532:00b7", "1:2"]);
+    show({ ...base, others: [other, second] }); expect(qa(".others [data-action=\"open-other\"]").map((b) => b.dataset.id)).toEqual(["1:2"]);
+  });
+  test("its settings come in groups, and the last left click is locked", () => {
+    show({ ...base, view: "other", others: [other], other: { device: other, loading: false, error: null, note: null, facts: [], controls: [
+      { id: "polling", kind: "steps", label: "Polling rate", value: 1000, values: [500, 1000], unit: " Hz" },
+      { id: "button:Left", group: "Buttons", kind: "choice", label: "Left", value: "Left Click", options: [["Left Click", "Left Click"], ["Back", "Back"]], locked: true },
+      { id: "light:0:color", group: "Lighting", kind: "color", label: "Color", value: "#ff0000" }] } });
+    expect(qa("[data-group] h2").map((h) => h.textContent)).toEqual(["Settings", "Buttons", "Lighting"]);
+    expect((q('select[data-id="button:Left"]') as HTMLSelectElement).disabled).toBe(true); expect(q('[data-group="Buttons"]')!.textContent).toMatch(/only left click/i);
+    expect((q('input[type="color"][data-id="light:0:color"]') as HTMLInputElement).value).toBe("#ff0000");
   });
   test("a device with a community driver shows its settings", () => {
     show({ ...base, view: "other", others: [other], other: { device: other, loading: false, error: null, note: null, facts: ["Battery 80%"], controls: [
@@ -315,9 +347,25 @@ describe("other brands on the home screen", () => {
   test("one without a driver says so and still offers the tester", () => {
     show({ ...base, view: "other", others: [other], other: { device: other, loading: false, error: null, note: null, facts: [], controls: null } });
     expect(document.body.textContent).toMatch(/can't change/i);
-    expect(q("[data-rate]")).not.toBeNull();
+    expect(q('[data-action="track"]')).not.toBeNull();
     show({ ...base, view: "other", others: [], other: { device: { ...other, kind: "keyboard" }, loading: false, error: null, note: null, facts: [], controls: null } });
     expect(qa(".tester [data-code]").length).toBeGreaterThan(100);
+  });
+});
+
+describe("opening a device", () => {
+  test("only its picture is a button; its name and values are plain text", () => {
+    show({ ...base, keyboard: kb(), mouse: ms() });
+    for (const slot of ["keyboard", "mouse"]) {
+      const open = qa(`[data-action="open-${slot}"]`); expect(open, slot).toHaveLength(1);
+      expect(open[0].tagName).toBe("BUTTON"); expect(open[0].querySelector("svg, img")).not.toBeNull();
+      const name = q(`[data-tile="${slot}"] .name`)!; expect(name.closest("[data-action]")).toBeNull(); expect(name.querySelector("svg")).toBeNull();
+      expect(q(`[data-tile="${slot}"] .facts`)!.closest("[data-action]")).toBeNull();
+    }
+    expect(q('[data-action="open-mouse"]')!.getAttribute("aria-label")).toBe("Open G-Wolves Lycan");
+  });
+  test("with nothing plugged in there is nothing to press, and no glow", () => {
+    show(base); expect(q(".device")).toBeNull();
   });
 });
 
@@ -431,6 +479,16 @@ describe("the settings screen", () => {
     expect(document.body.textContent).toMatch(/Task Manager/);
     show({ ...base, view: "settings", app: { ...app, openAtLogin: true } });
     expect(document.body.textContent).not.toMatch(/Task Manager/);
+  });
+  test("updates: a button to look, what came of it, and a button to install", () => {
+    const at = (update: object | null) => { show({ ...base, view: "settings", app, version: "0.9.1", update: update as never }); return q("[data-updates]")!; };
+    expect(at(null).textContent).toContain("0.9.1"); expect(q('[data-action="update-check"]')!.textContent).toBe("Check for updates"); expect(q('[data-action="update-install"]')).toBeNull();
+    at({ state: "checking" }); expect((q('[data-action="update-check"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(at({ state: "current" }).textContent).toMatch(/newest version/);
+    expect(at({ state: "available", version: "1.0.0", notes: "- New <b>thing</b>" }).textContent).toContain("1.0.0"); expect(q("[data-updates] b b, [data-updates] .notes b")).toBeNull();
+    expect(q('[data-action="update-install"]')).not.toBeNull(); expect(q("[data-updates] .notes")!.textContent).toContain("New <b>thing</b>");
+    expect(at({ state: "downloading", version: "1.0.0", percent: 42 }).querySelector("progress")!.value).toBe(42); expect(q('[data-action="update-install"]')).toBeNull();
+    at({ state: "error", error: "No connection." }); expect(q("[data-updates] .warn")!.textContent).toBe("No connection."); expect(q('[data-action="update-check"]')).not.toBeNull();
   });
   test("without the desktop program there is nothing to start or close", () => {
     show({ ...base, view: "settings", app: null });

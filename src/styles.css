@@ -111,16 +111,27 @@ input[type=range]:active::-webkit-slider-thumb { transform: translateY(2px) scal
 input[type=color] { width: 62px; height: 40px; padding: 3px; border-radius: 9px; background: var(--field); border: 2px solid var(--edge); cursor: pointer; }
 input[type=radio] { width: 24px; height: 24px; accent-color: var(--hue); margin: 0; }
 
-/* ---- Home: a desk mat from above, your devices on it. One still picture: nothing here moves, follows or fades. */
+/* ---- Home: a desk mat from above, your devices on it. A still picture; only the device you point at lifts. */
 .screen[data-view="home"], .screen[data-view="home"] *, .screen[data-view="home"] *::before { transition: none !important; animation: none !important; }
 .desk { --mat-h: 440px; position: relative; display: grid; grid-template-columns: minmax(0, 804fr) minmax(0, 316fr); gap: 0 60px; padding: 0 54px; margin-bottom: 26px; }
 .mat { position: absolute; left: 0; top: 0; width: 100%; height: var(--mat-h); border-radius: 26px; background: var(--s1); box-shadow: 0 6px 0 var(--shade), 0 30px 50px -18px rgba(4, 1, 10, .8); }
 .mat .edge { fill: none; stroke: rgba(8, 2, 16, .16); stroke-width: 13; } .mat .rim { fill: none; stroke: rgba(255, 255, 255, .22); stroke-width: 1.5; }
-.tile { position: relative; display: flex; flex-direction: column; padding: 0; border: 0; background: none; box-shadow: none; text-align: left; min-width: 0; border-radius: 18px; }
-button.tile:hover, button.tile:active { background: none; box-shadow: none; transform: none; }
-button.tile:hover .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.tile { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .tile.empty .stage3d { opacity: .45; }
 .stage3d { display: flex; align-items: center; justify-content: center; height: var(--mat-h); }
+/* A device is a button in its own shape, with light under it in the theme's color. Pointing at it lifts it and turns the
+   light up. Only transform and opacity change, so the graphics card does it without the page being drawn again. */
+.device { position: relative; isolation: isolate; display: block; min-width: 0; padding: 0; border: 0; border-radius: 22px; background: none; box-shadow: none; }
+.device.keyboard { width: 100%; }
+.device:hover, .device:active { background: none; box-shadow: none; }
+.device::before { content: ""; position: absolute; z-index: -1; --light: color-mix(in srgb, var(--accent) 62%, #fff); inset: 2% 1% 0; border-radius: 20px; background: var(--light); box-shadow: 0 2px 20px 7px var(--light), 0 6px 58px 18px color-mix(in srgb, var(--light) 65%, transparent); opacity: .62; }
+.device.mouse::before { inset: 5% 4% 2%; border-radius: 46% 46% 50% 50% / 30% 30% 34% 34%; }
+.device:hover::before, .device:focus-visible::before { opacity: 1; transform: scale(1.02); }
+.device > * { pointer-events: none; }
+.device .still.upright img { filter: drop-shadow(0 7px 6px rgba(5, 1, 12, .4)); } .device .still:not(.upright) img { filter: brightness(1.18) drop-shadow(0 7px 6px rgba(5, 1, 12, .4)); } .device .drawn-kb { box-shadow: 0 8px 12px rgba(5, 1, 12, .4); }
+.device:hover > *, .device:focus-visible > * { transform: translateY(-6px) scale(1.025); }
+.device:active > * { transform: translateY(-1px) scale(1.005); }
+.screen[data-view="home"] .device > *, .screen[data-view="home"] .device::before { transition: transform 200ms cubic-bezier(.2, .8, .3, 1), opacity 200ms ease !important; }
 .still { position: relative; display: block; width: 100%; } .still.upright { width: auto; height: 322px; max-width: 100%; }
 .still img { display: block; width: 100%; height: 100%; filter: drop-shadow(0 16px 11px rgba(5, 1, 12, .55)); } .still:not(.upright) img { filter: brightness(1.18) drop-shadow(0 16px 11px rgba(5, 1, 12, .55)); }
 .print { display: block; max-width: 100%; padding: 10px 10px 12px; background: #f7f3ee; border-radius: 4px; rotate: -2deg; box-shadow: 0 2px 3px rgba(10, 3, 20, .4), 0 22px 30px -6px rgba(10, 3, 20, .55); } .print img { display: block; width: 100%; height: auto; max-height: 300px; object-fit: cover; border-radius: 2px; }
@@ -130,7 +141,6 @@ button.tile:hover .name { text-decoration: underline; text-decoration-thickness:
 
 .plate { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 20px 4px 4px; min-height: 112px; }
 .plate .name { display: inline-flex; align-items: center; gap: 6px; font-size: 27px; font-weight: 750; line-height: 1.2; }
-.go { color: var(--accent-soft); }
 .facts { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 18px; }
 .fact::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; background: var(--f); }
 .fact.sky { --f: var(--sky); } .fact.teal { --f: var(--teal); } .fact.amber { --f: var(--amber); } .fact.rose { --f: var(--rose); }
@@ -175,6 +185,7 @@ button.tile:hover .name { text-decoration: underline; text-decoration-thickness:
 .ms-stage { --hue: var(--rose); position: sticky; top: 14px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .ms-stage .tester-mouse { width: 100%; }
 .numbers { margin: 0; display: grid; gap: 8px; }
+.track { margin-top: 14px; }
 .numbers div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .numbers dt { color: var(--muted); font-size: 16px; } .numbers dd { margin: 0; white-space: nowrap; font-size: 16px; } .numbers b { font-size: 21px; font-variant-numeric: tabular-nums; }
 .test-row { display: flex; flex-wrap: wrap; gap: 36px; align-items: center; } .test-row .tester-mouse { flex: 1; min-width: 320px; }
@@ -191,6 +202,8 @@ button.tile:hover .name { text-decoration: underline; text-decoration-thickness:
 .fire, .capture { grid-column: 1 / -1; padding: 6px 0 4px 20px; }
 .capture b { color: var(--amber); }
 
+.more { border: 1px solid color-mix(in srgb, var(--line) 70%, var(--panel)); border-radius: 14px; padding: 4px 22px; margin-bottom: 22px; background: var(--panel); box-shadow: 0 5px 0 var(--shade); }
+.more summary { cursor: pointer; padding: 12px 0; font-size: 20px; font-weight: 700; color: var(--hue); }
 .battery-section { min-height: 28px; }
 .battery { display: inline-flex; align-items: center; gap: 12px; font-weight: 700; }
 .battery meter { position: absolute; width: 1px; height: 1px; opacity: 0; } /* read aloud; the cell beside it is what is seen */
@@ -320,6 +333,9 @@ header .cog { flex: none; }
 .desk-chip { display: flex; align-items: center; gap: 12px; padding: 7px 12px 7px 8px; font-size: 17px; text-align: left; } .desk-chip i, .desk-chip input { flex: none; width: 56px; height: 36px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
 .desk-chip.own { border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: linear-gradient(180deg, var(--btn-a), var(--btn-b)); box-shadow: 0 4px 0 var(--shade); }
 .desk-chip:is([aria-pressed="true"], [data-on]) { box-shadow: 0 0 0 2.5px var(--accent), 0 1px 0 var(--shade); transform: translateY(2px); font-weight: 750; }
+.notes { white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 10px 0; padding: 10px 14px; border-radius: 10px; background: var(--field); font-size: 16px; }
+progress { width: 100%; height: 12px; accent-color: var(--hue); } button:disabled { opacity: .55; cursor: default; }
+.settings [data-updates] { margin-bottom: 0; }
 .toggle.big { align-items: flex-start; margin: 18px 0; max-width: 44em; } .toggle.big b, .toggle.big .small { display: block; } .toggle.big .switch { margin-top: 5px; }
 .toggle.off { cursor: default; opacity: .55; } .toggle.off .switch { cursor: default; }
 
@@ -333,5 +349,5 @@ header .cog { flex: none; }
 @media (max-width: 1080px) { .desk { --mat-h: 380px; gap: 0 36px; padding: 0 34px; } .still.upright { height: 250px; } }
 @media (max-width: 860px) { .desk { --mat-h: 300px; gap: 0 20px; padding: 0 24px; } .still.upright, .stage3d .mouse3d { height: 190px; } .plate .name { font-size: 21px; } .binding label { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after, .screen[data-view="home"] .device > *, .screen[data-view="home"] .device::before { animation: none !important; transition: none !important; }
 }

@@ -37,7 +37,7 @@ try {
     new MutationObserver((m) => { __n.changes += m.length; }).observe(document.getElementById("app"), { subtree: true, childList: true, attributes: true, characterData: true }); });
   await pg.mouse.move(700, 65); await wait(300);
   const still = await pg.screenshot({ encoding: "base64", clip: { x: 0, y: 90, width: 1340, height: 440 } });
-  await pg.evaluate(() => __press({ 0x62: 2, 0x42: 4 })); await pg.keyboard.down("KeyW"); await pg.mouse.move(300, 300, { steps: 25 }); await pg.mouse.move(1100, 350, { steps: 25 }); await pg.mouse.wheel({ deltaY: 100 }); await pg.mouse.move(700, 65); await wait(300); await pg.evaluate(() => scrollTo(0, 0)); await wait(300); // the list of other gear makes the page taller than the window
+  await pg.evaluate(() => __press({ 0x62: 2, 0x42: 4 })); await pg.keyboard.down("KeyW"); await pg.mouse.move(300, 300, { steps: 25 }); await pg.mouse.move(1100, 350, { steps: 25 }); await pg.mouse.wheel({ deltaY: 100 }); await pg.mouse.move(700, 65); await wait(300); await pg.evaluate(() => scrollTo(0, 0)); await wait(1000); // the list of other gear makes the page taller than the window; a card that came under the pointer goes down again
   const moved = await pg.evaluate(() => ({ ...__n, animations: document.getAnimations().length }));
   check("home stands still while keys are pressed and the mouse moves", moved.frames === 0 && moved.changes === 0 && moved.animations === 0, JSON.stringify(moved));
   check("home: not one pixel of the desk changes", (await pg.screenshot({ encoding: "base64", clip: { x: 0, y: 90, width: 1340, height: 440 } })) === still);

@@ -254,6 +254,8 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("profiles:save", (_e, profile, over) => library.save(profile, over));
     ipcMain.handle("profiles:remove", (_e, id) => library.remove(id));
     ipcMain.handle("settings:get", () => settingsView());
+    ipcMain.handle("cameras:get", () => settings.cameras);
+    ipcMain.handle("cameras:set", (_e, name, values) => save({ camera: { name, values } }));
     ipcMain.handle("settings:save", (_e, change) => {
       if (typeof change?.openAtLogin === "boolean") app.setLoginItemSettings({ ...login, openAtLogin: change.openAtLogin });
       save(change);

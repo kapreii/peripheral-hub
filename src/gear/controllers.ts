@@ -5,16 +5,21 @@ export interface Controller { id: string; brand: string; name: string; vendorId:
 const MAKERS: Record<number, string> = { 0x045e: "Xbox", 0x054c: "PlayStation", 0x057e: "Nintendo", 0x2dc8: "8BitDo", 0x044f: "Thrustmaster", 0x046d: "Logitech", 0x1532: "Razer", 0x20d6: "PowerA", 0x0e6f: "PDP", 0x24c6: "PowerA", 0x0f0d: "HORI", 0x28de: "Valve", 0x3537: "GameSir", 0x2563: "Flydigi", 0x04b4: "Flydigi", 0x1038: "SteelSeries", 0x146b: "Nacon", 0x3285: "Nacon", 0x2f24: "Victrix", 0x0c12: "Zeroplus" };
 const hex4 = (n: number) => n.toString(16).padStart(4, "0");
 
-/** Usage 4 is a joystick, 5 a gamepad. */
+/** Usage 4 is a joystick, 5 a gamepad. Analog keyboards report a gamepad too; what is a keyboard or a mouse (6, 2) stays one. */
 export function controllersFrom(raw: readonly RawHid[]): Controller[] {
-  const out = new Map<string, Controller>();
+  const out = new Map<string, Controller>(), idOf = (d: RawHid) => `${hex4(d.vendorId)}:${hex4(d.productId)}`, typed = new Set(raw.filter((d) => d.usagePage === 1 && (d.usage === 2 || d.usage === 6)).map(idOf));
   for (const d of raw) {
     if (d.usagePage !== 1 || (d.usage !== 4 && d.usage !== 5)) continue;
-    const id = `${hex4(d.vendorId)}:${hex4(d.productId)}`; if (out.has(id)) continue;
+    const id = idOf(d); if (out.has(id) || typed.has(id)) continue;
     const brand = MAKERS[d.vendorId] ?? "", said = d.product.replace(/[\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim(), name = brand && said.toLowerCase().startsWith(brand.toLowerCase()) ? said.slice(brand.length).trim() : said;
     out.set(id, { id, brand, name: name || "Controller", vendorId: d.vendorId, productId: d.productId });
   }
   return [...out.values()];
+}
+/** The browser's name carries the ids, except for XInput controllers: those are the ones that are left. */
+export function padFor(c: Controller, pads: readonly (Gamepad | null)[]): Gamepad | null {
+  const all = pads.filter((p): p is Gamepad => !!p?.connected), ids = (p: Gamepad) => /vendor: ([0-9a-f]{4}) product: ([0-9a-f]{4})/i.exec(p.id);
+  return all.find((p) => { const m = ids(p); return m && `${m[1]}:${m[2]}`.toLowerCase() === c.id; }) ?? (c.vendorId === 0x054c || c.vendorId === 0x057e ? null : all.find((p) => /xinput/i.test(p.id)) ?? null);
 }
 export type PadKind = "xbox" | "playstation" | "nintendo";
 export const padKind = (id: string): PadKind => (/vendor: 054c|dualsense|dualshock|playstation|\bps[345]\b/i.test(id) ? "playstation" : /vendor: 057e|nintendo|pro controller|joy-con/i.test(id) ? "nintendo" : "xbox");

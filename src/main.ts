@@ -16,6 +16,9 @@ import type { UpdateView } from "../electron/updater.ts";
 import type { Photo, PhotoQuery } from "../electron/photo-service.ts";
 import { LycanClient } from "./drivers/lycan/client.ts";
 import { reachLycan } from "./drivers/lycan/reach.ts";
+import { createCameraScreen, type CameraBridge } from "./gear/camera-screen.ts";
+import { controllersFrom } from "./gear/controllers.ts";
+import { createPadScreen } from "./gear/pad-screen.ts";
 import { createSoundScreen, type FiltersBridge, type SoundBridge } from "./gear/sound-screen.ts";
 import { REPORT_ID as LYCAN_REPORT, type LycanEdit } from "./drivers/lycan/protocol.ts";
 import { wootingStatusView } from "./drivers/wooting.ts";
@@ -71,6 +74,8 @@ declare global {
       profiles?: { list(): Promise<SavedProfile[]>; get(id: string): Promise<unknown>; save(profile: unknown, over?: string): Promise<SavedProfile[]>; remove(id: string): Promise<SavedProfile[]> };
       /** Windows' sound devices, and the voice filters. */
       sound?: SoundBridge; filters?: FiltersBridge;
+      /** Camera settings kept in the hub. */
+      cameras?: CameraBridge;
       /** What the program's settings file holds about the look; read before the page starts. */
       look?: unknown;
       latestWootingFirmware(): Promise<LatestFirmware>;
@@ -132,6 +137,9 @@ function followPointer(yes: boolean) {
 
 let drawnView: string | null = null, drawnHtml = "";
 const sounds = createSoundScreen({ sound: window.hub?.sound, filters: window.hub?.filters, root, draw: () => draw(), say: (t) => say(t), problem: (t) => problem(t), isOpen: () => model.view === "sound", log: (t) => diag.add("error", t) });
+const hooks = { root, draw: () => draw(), say: (t: string) => say(t), problem: (t: string) => problem(t), log: (t: string) => diag.add("error", t) };
+const cams = createCameraScreen({ ...hooks, media: navigator.mediaDevices, bridge: window.hub?.cameras });
+const pads = createPadScreen({ ...hooks, pads: () => navigator.getGamepads?.() ?? [], hid: navigator.hid });
 /** The mouse button is down: replacing the page now would drop the drag or swallow the click, so drawing waits. */
 let pointerHeld = false;
 let drawWaiting = false;
@@ -142,6 +150,7 @@ function draw() {
   if (model.keyboard) model.keyboard.ui = kbUi;
   model.mouseUi = mouseUi;
   model.gear = sounds.gear; model.headsets = sounds.headset; model.sound = sounds.view;
+  model.cameras = cams.cameras; model.camera = cams.view; model.pads = pads.controllers; model.pad = pads.view;
   const sameView = drawnView === model.view, next = html();
   if (sameView && model.view === "home" && next === drawnHtml) return; // nothing to fill in there, so nothing can differ
   drawnHtml = next;
@@ -152,10 +161,13 @@ function draw() {
   pendingMouse.apply(root, "");
   root.classList.toggle("digital", !live.analog);
   fitPhotos(root);
+  cams.attach();
   painter.attach();
   followPointer(painter.watchesPointer);
   if (!sameView) void followKeys();
   if (drawnView === "sound" && !sameView) sounds.close(); // the microphone is let go of as soon as its screen closes
+  if (drawnView === "camera" && !sameView) cams.close();
+  if (drawnView === "pad" && !sameView) pads.close();
   drawnView = model.view;
 }
 
@@ -422,6 +434,7 @@ async function refresh() {
   model.scanning = false;
   void refreshOthers();
   void sounds.refresh();
+  void cams.refresh();
   // Separate queues: a sleeping mouse takes seconds to give up and must not hold back the keyboard.
   await Promise.all([
     keyboardQueue.add("refresh", () => refreshKeyboard(lastFound.keyboard)),
@@ -435,6 +448,7 @@ let otherClient: GenericClient | null = null;
 const otherQueue = new JobQueue();
 async function refreshOthers() {
   const raw = await window.hub?.listDevices?.().catch(() => []) ?? [];
+  pads.refresh(controllersFrom(raw));
   const others = withNames(listDevices(raw).filter((d) => !identify(d.vendorId, d.productId))); // those have their own place on the desk
   if (JSON.stringify(others) === JSON.stringify(model.others ?? [])) return;
   model.others = others;
@@ -665,6 +679,7 @@ root.addEventListener("click", async (e) => {
   const action = target.dataset.action;
   if (action !== "remap-restore") kbUi.confirmRestore = false;
   if (action && /^(snd|flt)-/.test(action)) return void await sounds.click(action, target.dataset);
+  if (action && (await cams.click(action, target.dataset) || await pads.click(action, target.dataset))) return;
   const confirmed = kbUi.confirmImport;
   kbUi.confirmCopy = null; kbUi.confirmImport = null; kbUi.confirmLight = false; kbUi.confirmDelete = false;
   kbUi.confirmSave = null; kbUi.confirmLoad = null; kbUi.confirmForget = null;
@@ -707,6 +722,8 @@ root.addEventListener("click", async (e) => {
     case "open-mouse": model.view = "mouse"; mouseUi.tracking = false; mouseUi.diy = undefined; painter.resetTester(); draw(); break;
     case "home": model.view = "home"; mouseUi.capturing = null; draw(); if (otherClient) void otherQueue.add("close", closeOther); break;
     case "open-sound": await sounds.open(d.id!); model.view = "sound"; draw(); break;
+    case "open-camera": await cams.open(d.id!); model.view = "camera"; draw(); break;
+    case "open-pad": await pads.open(d.id!); model.view = "pad"; draw(); break;
     case "open-other": {
       const device = model.others?.find((o) => o.id === d.id);
       if (device) await openOther(device);
@@ -916,6 +933,7 @@ root.addEventListener("input", (e) => {
   if (el.dataset.edit && el.dataset.edit in COLOR_BOXES) return applyLook({ ...remembered, ...COLOR_BOXES[el.dataset.edit](el.value) });
   if (el.type === "number" || el.type === "text") el.dataset.typing = "1";
   if (el.dataset.pair) syncPair(root, el);
+  cams.preview(el);
   if (el.dataset.newProfile !== undefined) kbUi.newName = el.value;
   // The actuation lines on the keys and in the switch follow the slider before anything is saved.
   if (el.dataset.edit === "keyActuation" && el.value) painter.previewActuation(Number(el.value), kbUi.selection);
@@ -932,7 +950,7 @@ root.addEventListener("change", async (e) => {
     if (lastInput === "pointer") el.blur(); // or the next key you test would pick another entry
   }
   if (!edit) return;
-  if (await sounds.change(edit, el)) return;
+  if (await sounds.change(edit, el) || await cams.change(edit, el) || await pads.change(edit, el)) return;
   const value = Number(el.value || NaN), checked = (el as HTMLInputElement).checked ?? false;
   const keys = [...kbUi.selection];
   /** Checks, keeps the new value on screen while it saves, then queues the write. */
@@ -1014,6 +1032,7 @@ function diagnosticsText() {
     `Keyboard: ${kb?.name ?? "none"}, firmware ${kb?.status?.firmwareVersion ?? "?"}, active profile slot ${kb?.data?.activeProfile ?? "?"} (0-based)`,
     `Mouse: ${model.mouse?.name ?? "none"}${mouseHandle ? `, through ${mouseHandle.productId === 0x3854 ? "its receiver" : "its cable"}` : ""}${(lastFound.mouse?.ways.length ?? 0) > 1 ? " (both are plugged in)" : ""}`,
     `Sound: ${sounds.gear.map((g) => `${g.brand} ${g.name} (${g.mics.length} in, ${g.outs.length} out${g.usb ? `, ${g.usb.vendorId.toString(16).padStart(4, "0")}:${g.usb.productId.toString(16).padStart(4, "0")}` : ""})`).join(", ") || "none"}`,
+    `Cameras: ${cams.cameras.map((c) => c.name).join(", ") || "none"}`, `Controllers: ${pads.controllers.map((c) => `${c.brand} ${c.name} (${c.id})`).join(", ") || "none"}`,
   ]);
 }
 root.addEventListener("toggle", (e) => {

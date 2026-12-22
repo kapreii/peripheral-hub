@@ -19,10 +19,12 @@ export interface AppSettings {
   /** Everything chosen about how the hub looks. The page checks each choice (src/ui/look.ts); null until it saved some. */
   look: Record<string, unknown> | null;
   sound: SoundSettings;
+  /** Settings of webcams, by the camera's name: many cameras forget them without power. */
+  cameras: Record<string, Record<string, number | string>>;
 }
-export const DEFAULTS: AppSettings = { closeToTray: false, startHidden: false, ground: "#18191b", bounds: null, look: null, sound: { filters: OFF, mic: null, out: null } };
+export const DEFAULTS: AppSettings = { closeToTray: false, startHidden: false, ground: "#18191b", bounds: null, look: null, sound: { filters: OFF, mic: null, out: null }, cameras: {} };
 /** The page can't fill the disk with it. */
-const LOOK_MAX = 16_000;
+const LOOK_MAX = 16_000, CAMERAS_MAX = 40;
 /** Windows passes this along when it starts the hub, so a start by hand always opens the window. */
 export const STARTUP_ARG = "--startup";
 
@@ -30,6 +32,14 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const isBounds = (v: unknown): v is Bounds => isObject(v) && ["x", "y", "width", "height"].every((k) => Number.isInteger(v[k])) && (v.width as number) > 0 && (v.height as number) > 0;
 
 const endFrom = (v: unknown): SoundEnd | null => (isObject(v) && [v.part, v.device].every((t) => typeof t === "string" && t.length > 0 && t.length < 300) ? { part: v.part as string, device: v.device as string } : null);
+
+const cameraFrom = (v: unknown) => (isObject(v) ? Object.fromEntries(Object.entries(v).filter(([k, x]) => k.length < 40 && ((typeof x === "number" && Number.isFinite(x)) || (typeof x === "string" && x.length < 40))).slice(0, 40)) as Record<string, number | string> : null);
+/** One camera at a time; the ones that were not changed for longest go first. */
+function withCamera(all: AppSettings["cameras"], name: unknown, values: unknown): AppSettings["cameras"] {
+  if (typeof name !== "string" || !name || name.length > 200 || name === "__proto__") return all;
+  const rest = Object.entries(all).filter(([k]) => k !== name), one = cameraFrom(values);
+  return Object.fromEntries([...rest, ...(one ? [[name, one] as const] : [])].slice(-CAMERAS_MAX));
+}
 
 /** Takes over what is known and valid, and nothing else. */
 export function merge(now: AppSettings, change: unknown): AppSettings {
@@ -41,6 +51,8 @@ export function merge(now: AppSettings, change: unknown): AppSettings {
   if (isBounds(change.bounds)) { const { x, y, width, height } = change.bounds; next.bounds = { x, y, width, height }; }
   if (isObject(change.look) && JSON.stringify(change.look).length <= LOOK_MAX) next.look = JSON.parse(JSON.stringify(change.look));
   if (isObject(change.sound)) next.sound = { filters: filtersFrom(change.sound.filters), mic: endFrom(change.sound.mic), out: endFrom(change.sound.out) };
+  if (isObject(change.cameras)) next.cameras = Object.entries(change.cameras).reduce((all, [name, values]) => withCamera(all, name, values), {} as AppSettings["cameras"]);
+  if (isObject(change.camera)) next.cameras = withCamera(next.cameras, change.camera.name, change.camera.values);
   return next;
 }
 export function parse(text: string | null): AppSettings {

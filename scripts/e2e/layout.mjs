@@ -4,7 +4,7 @@ import puppeteer from "puppeteer-core";
 const URL_ = process.env.E2E_URL ?? "http://127.0.0.1:8765/scripts/e2e/e2e.html";
 const SIZES = [80, 100, 130, 160, 200], WINDOWS = [[760, 600], [1000, 760], [1340, 920], [1920, 1040], [2560, 1400]];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", args: ["--no-sandbox", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 const found = new Map(); let looked = 0;
 
 /** Runs in the page. */
@@ -42,7 +42,7 @@ for (const [w, h] of WINDOWS) {
   const pg = await b.newPage(); await pg.setViewport({ width: w, height: h });
   for (const size of SIZES) {
     await pg.goto(URL_ + "?_"); await pg.evaluate((size) => localStorage.setItem("look", JSON.stringify({ textSize: size, mat: "custom" })), size);
-    await pg.goto(URL_ + "?cable&" + size); await wait(1900);
+    await pg.goto(URL_ + "?cable&gear&" + size); await wait(1900);
     const at = async (where) => { await wait(60); looked++; for (const problem of await pg.evaluate(look)) { const k = `${where}: ${problem}`; found.set(k, [...(found.get(k) ?? []), `${size}% ${w}x${h}`]); } };
     const go = (sel) => pg.evaluate((sel) => document.querySelector(sel).click(), sel);
     await at("home");
@@ -52,6 +52,9 @@ for (const [w, h] of WINDOWS) {
     for (const t of tabs) { await go(`[data-tab="${t}"]`); if (t !== "remap" && t !== "profiles" && t !== "gamepad") await go('[data-action="select-all"]').catch(() => {}); await at(`keyboard, ${t}`); }
     await go('[data-action="open-other"]'); await wait(700); await at("another brand");
     for (const [i, name] of ["microphone", "headset", "PC sound"].entries()) { await pg.evaluate((i) => document.querySelectorAll('.nav[data-action="open-sound"]')[i].click(), i); await wait(450); await pg.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; })); await at(name); if (!i) { await go('[data-preset="stream"]'); await wait(150); await at("microphone, every filter open"); } }
+    await go('.nav[data-action="open-camera"]'); await wait(300); await at("camera, off"); await go('[data-action="cam-start"]'); await wait(1200); await at("camera, on");
+    await pg.evaluate(() => { __gamepads.push(__padOf("Xbox 360 Controller (XInput STANDARD GAMEPAD)"), __padOf("DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)")); });
+    for (const [i, name] of ["Xbox controller", "DualSense"].entries()) { await pg.evaluate((i) => document.querySelectorAll('.nav[data-action="open-pad"]')[i].click(), i); await wait(400); await at(name); }
     await go('[data-action="rail"]'); await wait(350); await at("menu toggled");
   }
   await pg.close();

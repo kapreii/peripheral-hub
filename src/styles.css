@@ -187,6 +187,20 @@ header .thumb-photo { width: 92px; height: 52px; } header .fitted { width: min(8
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .8rem; align-items: start; }
 .filter { padding: .8rem 1rem; border-radius: 10px; background: color-mix(in srgb, var(--field) 70%, transparent); border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); } .filter .toggle { margin: 0; font-weight: 600; } .filter > .small { margin: .35rem 0 0; } .filter-body { margin-top: .5rem; } .filter-body .control { margin: .5rem 0; }
 
+/* ---- Cameras */
+.ms-layout .wide { grid-column: 1 / -1; }
+.viewfinder { display: grid; place-items: center; aspect-ratio: 16 / 9; width: min(100%, calc(56vh * 16 / 9)); margin: 0 auto .9rem; border-radius: 12px; overflow: hidden; background: #000; }
+.viewfinder[data-closed] { background: var(--field); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); } .viewfinder video { width: 100%; height: 100%; object-fit: contain; } .viewfinder video[data-mirror] { transform: scaleX(-1); }
+
+/* ---- Controllers: --v is how far a button is pressed, --x and --y where a stick is */
+.pad { display: block; width: min(100%, 44rem); margin: 0 auto; overflow: visible; } .pad .shell { fill: var(--s2); stroke: var(--edge); stroke-width: 2; }
+.pad .well { fill: var(--field); stroke: var(--line); stroke-width: 1.5; } .pad .stick { transform: translate(calc(var(--x, 0) * 15px), calc(var(--y, 0) * 15px)); }
+.pb :is(circle, rect) { fill: var(--btn-b); stroke: var(--edge); stroke-width: 1.5; } .pb text { fill: var(--text); font-size: 16px; font-weight: 600; text-anchor: middle; pointer-events: none; }
+.pb[data-was] :is(circle, rect):not(.pull) { stroke: var(--accent); stroke-width: 3; } .pb[data-down] :is(circle, rect):not(.pull) { fill: var(--accent); } .pb[data-down] text { fill: var(--on-accent); }
+.pb .pull { fill: var(--accent); stroke: none; transform-box: fill-box; transform-origin: left; transform: scaleX(var(--v, 0)); } .pb:has(.pull)[data-down] > rect:not(.pull) { fill: var(--btn-b); } .pb:has(.pull)[data-down] text { fill: var(--text); paint-order: stroke; stroke: var(--btn-b); stroke-width: 3px; }
+.pad-list { display: flex; flex-wrap: wrap; gap: .5rem; } .pk { min-width: 2.6rem; padding: .35rem .5rem; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--btn-b); font-variant-numeric: tabular-nums; } .pk[data-was] { border-color: var(--accent); } .pk[data-down] { background: var(--accent); color: var(--on-accent); }
+.axes { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.8rem; margin: 1rem 0; } .axes div { text-align: center; min-width: 4.5rem; } .axes dt { color: var(--muted); font-size: .86rem; } .axes dd { margin: 0; font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
 /* ---- The mouse. Its parts light up while you use them. */
 .mouse3d { height: min(calc(var(--stage, 360px) - 64px), 330px); max-width: 100%; overflow: visible; }
 .ms-stage .still.upright { height: min(300px, var(--natural, 300px)); }

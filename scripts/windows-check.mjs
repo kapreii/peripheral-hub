@@ -79,7 +79,8 @@ start(); p = await page(); check("starting it again brings the window back", !!p
     check("sound: a tone goes through the filters", loud[0] > -50 && loud[1] < loud[0] - 6 && loud[1] > loud[0] - 20 && loud[2] > 10, `quiet ${still.map((x) => x.toFixed(0))}, tone ${loud.map((x) => x.toFixed(0))}`);
     await p.evaluate(() => window.close()); await gone(); await wait(2500); const c1 = cpu(); await wait(5000); console.log("NOTE in the tray with the filters on:", running(), "processes,", (((cpu() - c1) / 5) * 100).toFixed(1), "% of one core"); check("sound: the filters go on in the tray", running() > 2, `${running()} processes`);
     start(); p = await page(); check("sound: and still run when the window is back", (await p.evaluate(() => window.hub.filters.get())).state?.state === "running");
-    await p.evaluate(() => window.hub.filters.get().then((f) => window.hub.filters.set({ filters: { ...f.filters, on: false } }))); check("sound: switched off, their page and Chromium's sound process are gone", !!(await until(() => running() <= n0, 15_000)), `${running()} of ${n0}`);
+    await p.evaluate(() => window.hub.filters.get().then((f) => window.hub.filters.set({ filters: { ...f.filters, on: false } }))); // Chromium keeps its sound and camera helpers from then on and starts them again when they are ended (measured).
+    check("sound: switched off, their page is gone", !!(await until(() => running() <= n0 + 2, 15_000)), `${running()}, was ${n0} before`);
     check("sound: and it is there again when needed", (await p.evaluate(async () => { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); return "ok"; }).catch((e) => e.message)) === "ok");
   } }
 

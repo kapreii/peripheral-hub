@@ -138,7 +138,7 @@ npm run icon           # draws the icon again (needs rsvg-convert)
 | `src/ui/` | The screens. No framework: functions that return HTML |
 | `src/ui/themes.ts` | The themes. Each needs one line, and `npm test` checks that it is readable |
 | `test/`, `scripts/e2e/` | Unit tests, and the simulated devices for the end-to-end tests |
-| `.github/workflows/build.yml` | Tests every change on Windows with the real installer, and publishes a release for each version tag |
+| `.github/workflows/build.yml` | Tests every change on Windows with the real installer, and publishes a release when you press Run workflow |
 | `docs/` | What is known about both USB protocols, and where each fact came from |
 
 **Something doesn't save?** On the keyboard screen, open **Diagnostics** at the bottom and press **Copy diagnostics**. Put the text in an [issue](https://github.com/kapreii/peripheral-hub/issues). It holds the settings traffic with your devices, never what you type or your keyboard's serial number.

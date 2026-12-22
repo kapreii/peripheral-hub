@@ -11,6 +11,6 @@ jobs:
       - run: npm i --no-save --no-package-lock --prefix t electron@45.8.2
       - shell: bash
         run: |
-          node t/node_modules/electron/cli.js ./mic-app
-          OFF=WinCameraMonitoringInVideoCaptureService node t/node_modules/electron/cli.js ./mic-app
-          OFF=WinCameraMonitoringInVideoCaptureService,MediaDevicesSystemMonitorCache node t/node_modules/electron/cli.js ./mic-app
+          OFF=MediaDevicesSystemMonitorCaching node t/node_modules/electron/cli.js ./mic-app
+          OFF=MediaDevicesSystemMonitorCaching,WinCameraMonitoringInVideoCaptureService node t/node_modules/electron/cli.js ./mic-app
+          OFF=AudioServiceOutOfProcess,MediaDevicesSystemMonitorCaching node t/node_modules/electron/cli.js ./mic-app

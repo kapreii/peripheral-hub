@@ -103,6 +103,18 @@ export function deskVars(desk: string, custom?: Custom): Vars {
 }
 export const lookVars = (theme: ThemeId, desk: DeskChoice, custom?: Custom): Vars => ({ ...themeVars(theme, custom), ...(desk === null ? {} : deskVars(desk, custom)) });
 
+// ---- the small link in the corner
+
+const luminance = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+/** The theme's highlight, kept quiet: a few tones lighter than a dark background or deeper than a bright one, and no more than reading it takes. */
+export function quietTone(ground: string, accent: string): string {
+  const [gl] = lchOf(ground), [, c, h] = lchOf(accent), step = gl < 0.6 ? 0.01 : -0.01, back = luminance(ground);
+  for (let l = gl; ; l += step) {
+    const tone = hexOf(Math.min(1, Math.max(0, l)), Math.min(0.09, c * 0.7), h), [hi, lo] = [luminance(tone), back].sort((a, b) => b - a);
+    if ((hi + 0.05) / (lo + 0.05) >= 4.6 || l < 0 || l > 1) return tone;
+  }
+}
+
 // ---- the glow under the devices
 
 /** null = the theme's highlight, "#rrggbb" = your own color, "off" = none. */
@@ -112,7 +124,7 @@ export const glowOf = (glow: GlowChoice, accent: string): string | null => (glow
 /** Puts theme, desk and glow on the page. */
 export function applyLook(look: { mat: ThemeId; desk: DeskChoice; custom?: Custom; glow?: GlowChoice }, on: HTMLElement = document.documentElement) {
   const vars = lookVars(look.mat, look.desk, look.custom), glow = glowOf(look.glow ?? null, vars["--accent"]);
-  for (const [k, v] of Object.entries({ ...vars, "--glow-color": glow ?? "transparent" })) on.style.setProperty(k, v);
+  for (const [k, v] of Object.entries({ ...vars, "--glow-color": glow ?? "transparent", "--quiet": quietTone(vars["--bg-top"], vars["--accent"]) })) on.style.setProperty(k, v);
   on.dataset.theme = look.mat;
   on.toggleAttribute("data-no-glow", glow === null);
 }

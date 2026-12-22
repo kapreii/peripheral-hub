@@ -41,13 +41,21 @@ try {
   const moved = await pg.evaluate(() => ({ ...__n, animations: document.getAnimations().length }));
   check("home stands still while keys are pressed and the mouse moves", moved.frames === 0 && moved.changes === 0 && moved.animations === 0, JSON.stringify(moved));
   check("home: not one pixel of the desk changes", (await pg.screenshot({ encoding: "base64", clip: { x: 0, y: 90, width: 1340, height: 440 } })) === still);
-  // Pointing at a device lifts it and turns its light up; its text does nothing.
-  const pose = (d) => pg.evaluate((d) => { const b = document.querySelector(`.device.${d}`), m = new DOMMatrix(getComputedStyle(b.firstElementChild).transform); return [m.m42, m.a, Number(getComputedStyle(b, "::before").opacity)]; }, d);
-  for (const d of ["keyboard", "mouse"]) {
-    await pg.mouse.move(700, 65); await wait(600); const low = await pose(d); await pg.hover(`.device.${d}`); await wait(600); const high = await pose(d);
-    check(`home: pointing at the ${d} lifts it and turns up its light`, low[0] === 0 && high[0] < -4 && high[1] > 1.01 && high[2] > low[2], `${low} -> ${high}`);
-    await pg.click(`[data-tile="${d}"] .name`); await pg.click(`[data-tile="${d}"] .facts`); check(`home: the ${d}'s text opens nothing`, (await pg.$(".desk")) !== null);
+  // Pointing anywhere at a card lifts all of it, as one piece; the picture stays where it is on the card.
+  const pose = (d) => pg.evaluate((d) => { const t = document.querySelector(`[data-tile="${d}"]`), p = t.querySelector(".device").firstElementChild, m = new DOMMatrix(getComputedStyle(t).transform); return [m.m42, m.a, Number(getComputedStyle(t, "::before").opacity), Math.round(p.getBoundingClientRect().y - t.getBoundingClientRect().y)]; }, d);
+  for (const d of ["keyboard", "mouse"]) for (const part of [".device", ".name", ".facts"]) {
+    await pg.mouse.move(700, 65); await wait(600); const low = await pose(d), at = await (await pg.$(`[data-tile="${d}"] ${part}`)).boundingBox();
+    await pg.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await wait(600); const high = await pose(d);
+    check(`home: pointing at the ${d}'s ${part} lifts the whole card`, low[0] === 0 && low[2] === 0 && high[0] === -10 && high[1] === 1 && high[2] === 1 && high[3] === low[3], `${low} -> ${high}`);
+    await pg.mouse.click(at.x + at.width / 2, at.y + at.height / 2); await wait(150); const opened = (await pg.$(".desk")) === null; await press('[data-action="home"]'); await pg.waitForSelector(".desk");
+    check(`home: a click there opens the ${d}`, opened);
   }
+  // The battery, live: changed in the mouse, shown within ten seconds, in place.
+  { await pg.mouse.move(700, 65); await pg.evaluate(() => { window.__card = document.querySelector('[data-tile="mouse"]'); window.__mouse.battery = { percent: 41, charging: false }; }); await wait(11_000);
+    const text = () => pg.$eval("[data-battery] .battery-text", (e) => e.textContent), down = await text(); await pg.evaluate(() => { window.__mouse.battery = { percent: 42, charging: true }; }); await wait(11_000);
+    check("the battery follows the mouse down and up while the page stays as it is", down === "41%" && (await text()) === "42%, charging" && (await pg.evaluate(() => window.__card.isConnected && document.querySelector("[data-battery-aside]").textContent === "42%")), `${down}, ${await text()}`);
+    await pg.evaluate(() => { window.__idle = 300; window.__mouse.battery = { percent: 40, charging: false }; }); await wait(11_000); const asked = await pg.evaluate(() => window.__mouse.sent.filter((p) => p[0] === 4).length); await wait(21_000);
+    check("a mouse that rests is left alone", (await pg.evaluate(() => window.__mouse.sent.filter((p) => p[0] === 4).length)) === asked); await pg.evaluate(() => { window.__idle = 0; window.__mouse.battery = { percent: 87, charging: false }; }); await wait(10_500); }
   await pg.mouse.move(700, 65); await pg.keyboard.up("KeyW"); await pg.evaluate(() => __press({}));
   check("home: the keyboard's key stream is not even open", (await pg.evaluate(() => __stream())) === false);
   await press('[data-action="open-keyboard"]'); await pg.waitForSelector("[data-live-mm]"); await pg.waitForFunction(() => __stream());
@@ -226,7 +234,7 @@ try {
   for (const s of ["bold", "calm"]) { await click(`label:has([data-edit="${s}"])`); await wait(80); }
   await pg.reload(); await pg.waitForSelector('[data-tile="mouse"] img');
   check("all of it is remembered after a restart", (await css("--accent")) === mineToo[0] && (await css("--panel")) === mineToo[1] && (await css("--glow-color")) === "#ff8800" && (await px()) === large && (await pg.evaluate(() => document.documentElement.hasAttribute("data-bold") && document.documentElement.hasAttribute("data-calm"))));
-  await pg.hover(".device.keyboard"); await wait(30); check("with movement off the picture is up at once", (await pose("keyboard"))[0] < -4); await pg.mouse.move(700, 65);
+  await pg.hover('[data-tile="keyboard"] .open'); await wait(30); check("with movement off the card is up at once", (await pose("keyboard"))[0] < -4); await pg.mouse.move(700, 65);
   await click(".burger"); await wait(100); await cog(); await set('input[type="range"][data-edit="textSize"]', 100); await wait(200); for (const s of ["bold", "calm"]) { await click(`label:has([data-edit="${s}"])`); await wait(80); }
   // ---- starting and closing
   const app = () => pg.evaluate(() => ({ ...__app }));
@@ -261,9 +269,9 @@ try {
   await click('[data-action="update-install"]'); await pg.waitForSelector("[data-updates] progress"); await pg.waitForSelector("[data-updates] .warn");
   check("an update is offered, shows its progress, and a damaged one is refused", /9\.9\.9/.test(told) && /Something new/.test(told) && /damaged/.test(await pg.$eval("[data-updates]", (e) => e.textContent)));
   // ---- only devices of other brands
-  await pg.goto(URL_ + "?brands"); await pg.waitForSelector('[data-tile="mouse"] button.device');
+  await pg.goto(URL_ + "?brands"); await pg.waitForSelector('[data-tile="mouse"] .open');
   check("other brands lie on the desk themselves", /Razer DeathAdder/.test(await pg.$eval('[data-tile="mouse"]', (e) => e.textContent)) && /Keychron Q1 HE/.test(await pg.$eval('[data-tile="keyboard"]', (e) => e.textContent)) && (await pg.$(".others")) === null);
-  await click('[data-tile="mouse"] button.device'); await wait(1500); check("and open their own screen", /DeathAdder/.test(await pg.$eval("h1", (e) => e.textContent)) && (await pg.$('[data-action="track"]')) !== null);
+  await click('[data-tile="mouse"] .open'); await wait(1500); check("and open their own screen", /DeathAdder/.test(await pg.$eval("h1", (e) => e.textContent)) && (await pg.$('[data-action="track"]')) !== null);
 
   // ---- a keyboard without a depth stream
   await open("?digital");

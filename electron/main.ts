@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, Tray } from "electron";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -219,6 +219,7 @@ if (!app.requestSingleInstanceLock()) {
 
     ipcMain.handle("firmware:wooting", () => firmware.latest());
     ipcMain.handle("devices:list", () => rawDevices());
+    ipcMain.handle("idle", () => powerMonitor.getSystemIdleTime());
     const photos = createPhotoService(join(app.getPath("userData"), "photos"), fetchPublic);
     ipcMain.handle("photo:get", (_e, q) => photos.get(q));
     ipcMain.handle("photo:own", (_e, q, data) => photos.setOwn(q, data));

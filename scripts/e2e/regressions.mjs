@@ -266,6 +266,34 @@ await scenario("restore: one click asks, Cancel writes nothing, Yes restores", "
   const after = await pg.$(`${key(0x20)} .bound`);
   return { pass: kept === "F2" && !after, detail: `after cancel ${kept}, after yes ${after ? "still remapped" : "default"}` };
 });
+// Many players switch Windows' animation effects off. The hub's cards and sidebar have to glide all the same, unless its own switch says no.
+const glide = (pg, sel, ms = 700) => pg.evaluate((sel, ms) => new Promise((done) => { const seen = [], end = performance.now() + ms; const look = () => { seen.push(new DOMMatrix(getComputedStyle(document.querySelector(sel)).transform)); performance.now() < end ? requestAnimationFrame(look) : done(seen.map((m) => [Math.round(m.m41 * 10) / 10, Math.round(m.m42 * 10) / 10])); }; look(); }), sel, ms);
+for (const calm of [false, true]) await scenario(`movement: with Windows' animations off, cards and sidebar ${calm ? "still obey the hub's own switch" : "glide"}`, "", async ({ pg }) => {
+  await pg.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  if (calm) await pg.evaluate(() => document.documentElement.toggleAttribute("data-calm", true));
+  await pg.mouse.move(700, 40); await sleep(600); const box = await (await pg.$('[data-tile="mouse"]')).boundingBox();
+  const up = glide(pg, '[data-tile="mouse"]'); await pg.mouse.move(box.x + 60, box.y + 200); const ys = [...new Set((await up).map((p) => p[1]))];
+  if (calm) { return { pass: ys.length <= 2 && ys.includes(-10), detail: `card at ${ys.join(", ")}` }; }
+  const out = glide(pg, ".rail"); await pg.evaluate(() => document.querySelector(".rail ~ .burger, .burger").click()); const xs = [...new Set((await out).map((p) => p[0]))];
+  const page = glide(pg, ".screen"); await pg.evaluate(() => [...document.querySelectorAll(".burger")].at(-1).click()); const back = [...new Set((await page).map((p) => p[0]))];
+  const between = (a, lo, hi) => a.filter((v) => v > lo && v < hi).length;
+  return { pass: between(ys, -10, 0) >= 5 && between(xs, -260, 0) >= 5 && between(back, -260, 0) >= 5, detail: `card ${ys.slice(0, 7)}… | bar out ${xs.slice(0, 6)}… | page back ${back.slice(0, 6)}…` };
+}, null);
+await scenario("back: there while the sidebar is away, gone while it is out, in wide and narrow windows", "", async ({ pg }) => {
+  const seen = () => pg.evaluate(() => { const b = document.querySelector(".back"); return !!b && b.checkVisibility({ visibilityProperty: true }) && b.getBoundingClientRect().width >= 24; });
+  const burger = async () => { await pg.evaluate(() => [...document.querySelectorAll(".burger")].find((b) => b.checkVisibility({ visibilityProperty: true })).click()); await sleep(450); };
+  const go = (a) => pg.evaluate((a) => document.querySelector(`[data-action="${a}"]`).click(), a), got = [];
+  got.push(await seen()); // home, bar out
+  await go("open-mouse"); await sleep(400); got.push(await seen()); // bar out
+  await burger(); got.push(await seen()); // bar away: there
+  const clear = await pg.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = r(".back"), m = [...document.querySelectorAll(".burger")].find((x) => x.checkVisibility({ visibilityProperty: true })).getBoundingClientRect(), h = r("h1"); return m.right <= b.left && b.right <= h.left; });
+  await burger(); got.push(await seen()); await burger(); got.push(await seen()); // out: gone, away: back again
+  await pg.click(".back"); await sleep(400); const home = (await pg.$(".desk")) !== null; got.push(await seen()); // it leads home, where there is none
+  await go("open-keyboard"); await sleep(500); got.push(await seen()); await burger(); // and the bar is out again for the narrow window
+  await pg.setViewport({ width: 800, height: 900 }); await sleep(400); got.push(await seen()); await burger(); got.push(await seen());
+  const want = [false, false, true, false, true, false, true, true, false];
+  return { pass: home && clear && JSON.stringify(got) === JSON.stringify(want), detail: `${got.map(Number).join("")} (want ${want.map(Number).join("")}), leads home ${home}, clear of its neighbours ${clear}` };
+}, null);
 // A wireless mouse on a cable is a second USB device; its receiver stays plugged in.
 const facts = async (pg) => (await pg.waitForSelector('[data-view="home"]')) && pg.evaluate(() => document.querySelector('[data-view="home"]').textContent.replace(/\s+/g, " "));
 for (const [kind, name, wait] of [["data", "a mouse that moves to its cable keeps working, and says it charges", 2500], ["power", "a cable that only charges leaves the mouse on its receiver", 5000], ["slow", "a cable that needs a moment is asked again", 9000]]) await scenario(`cable: ${name}`, "?receiver", async ({ pg, set, val, done }) => {

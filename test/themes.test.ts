@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { deskVars, hexOf, isDesk, isTheme, lookVars, THEMES, themeVars } from "../src/ui/themes.ts";
+import { deskVars, hexOf, isDesk, isTheme, lookVars, quietTone, THEMES, themeVars } from "../src/ui/themes.ts";
 
 // The hub must be easy to read: text must reach 4.5:1 (WCAG AA) and control outlines 3:1, in every theme.
 const css = readFileSync("src/styles.css", "utf8");
@@ -85,5 +85,18 @@ describe.each(THEMES.map((t) => t.id))("%s is readable", (id) => {
   test("a dark keyboard can be told apart from the mat it lies on", () => {
     // The 60HE's case is about #141414. It lies on the middle sheets.
     for (const s of ["s3", "s4"]) expect(ratio(at(s), "#141414"), s).toBeGreaterThanOrEqual(1.5);
+  });
+});
+
+describe("the small link in the corner", () => {
+  const lum = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  test("is a few tones lighter than a dark theme and a few tones deeper than a bright one", () => {
+    for (const { id } of THEMES) { const v = themeVars(id), t = quietTone(v["--bg-top"], v["--accent"]); expect(lum(t), id).toBeGreaterThan(lum(v["--bg-top"])); }
+    for (const ground of ["#ffffff", "#f4e9d8", "#cfe3ff"]) expect(lum(quietTone(ground, "#3366cc")), ground).toBeLessThan(lum(ground));
+  });
+  test("stays quieter than the text, and still easy to read", () => {
+    for (const { id } of THEMES) { const v = themeVars(id), t = quietTone(v["--bg-top"], v["--accent"]), c = contrast(t, v["--bg-top"]); expect(c, id).toBeGreaterThanOrEqual(4.5); expect(c, id).toBeLessThan(contrast(v["--muted"], v["--bg-top"])); }
+    for (const ground of ["#ffffff", "#f4e9d8", "#cfe3ff"]) expect(contrast(quietTone(ground, "#ffee88"), ground), ground).toBeGreaterThanOrEqual(4.5);
   });
 });

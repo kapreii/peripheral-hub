@@ -57,15 +57,22 @@ small { font-size: .88em; opacity: .85; }
 .scrim { display: none; }
 .screen { container: screen / inline-size; grid-column: 2; width: 100%; max-width: 1640px; margin: 0 auto; padding: 0 2.2rem 3rem; }
 [data-rail-closed] .frame { grid-template-columns: minmax(0, 1fr); } [data-rail-closed] .rail { position: fixed; left: 0; width: var(--rail); visibility: hidden; transform: translateX(-100%); } [data-rail-closed] .screen { grid-column: 1; } [data-rail-closed] header { padding-left: 2.4rem; }
+/* The way back to "Your setup" while the bar that leads there is away. */
+.back { display: none; flex: none; place-items: center; width: 2.6rem; height: 2.6rem; padding: 0; margin-right: -.2rem; } .back .ico { width: 1.5rem; height: 1.5rem; }
+[data-rail-closed] .back { display: grid; animation: arrive 260ms cubic-bezier(.2, .8, .25, 1); } @keyframes arrive { from { opacity: 0; transform: translateX(-10px); } }
 /* Too narrow for both: the bar lies over the page and slides in when asked for. */
 @container hub (max-width: 60rem) {
   .frame { grid-template-columns: minmax(0, 1fr); } .screen { grid-column: 1; padding: 0 1.1rem 2.5rem; } header { padding-left: 2.6rem; }
   .rail, [data-rail-closed] .rail { position: fixed; left: 0; width: min(var(--rail), 88vw); visibility: hidden; transform: translateX(-100%); box-shadow: 0 0 60px rgba(0, 0, 0, .6); }
   .scrim { display: block; position: fixed; inset: 0; z-index: 7; background: rgba(0, 0, 0, .55); visibility: hidden; opacity: 0; }
+  .back { display: grid; } [data-drawer] .back { display: none; }
   [data-drawer] .rail { visibility: visible; transform: none; } [data-drawer] .scrim { visibility: visible; opacity: 1; }
 }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; min-height: 4.2rem; padding-block: .6rem; margin-bottom: .5rem; }
-.by { color: var(--accent); font-size: .92rem; font-weight: 600; text-decoration: none; padding: .3rem .2rem; opacity: .85; } .by:hover { opacity: 1; text-decoration: underline; text-underline-offset: 3px; }
+/* X's own logo file, only tinted: assets/x-logo.svg gives the shape, --quiet the tone. */
+.by { flex: none; display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: var(--r); color: var(--quiet, var(--muted)); transition: color 180ms ease; } .by:hover, .by:focus-visible { color: var(--accent); }
+[data-theme="contrast"] .by { color: var(--accent); }
+.by i { width: 1.12rem; height: 1.12rem; background: currentColor; -webkit-mask: url("./assets/x-logo.svg") center / contain no-repeat; mask: url("./assets/x-logo.svg") center / contain no-repeat; }
 
 /* ---- Things you press */
 button, select, input[type=number], input[type=text], .firmware summary, .color-chip { font: inherit; color: var(--text); border-radius: var(--r); padding: .42rem .85rem; }
@@ -116,28 +123,32 @@ input[type=range]:active::-webkit-slider-thumb { box-shadow: 0 0 0 1px rgba(0, 0
 input[type=color] { width: 3.4rem; height: 2.2rem; padding: 3px; border-radius: var(--r); background: var(--field); border: 1px solid var(--edge); cursor: pointer; }
 input[type=radio] { width: 1.3rem; height: 1.3rem; accent-color: var(--hue); margin: 0; flex: none; }
 
-/* ---- Your setup: a card for each device. A still picture; only the device you point at pops up. */
+/* ---- Your setup: a card for each device. A still page; only the card you point at rises. */
 .screen[data-view="home"], .screen[data-view="home"] *, .screen[data-view="home"] *::before, .screen[data-view="home"] *::after { transition: none !important; animation: none !important; }
 .desk { --stage: clamp(250px, 47vh, 680px); display: grid; grid-template-columns: minmax(0, 2.45fr) minmax(0, 1fr); gap: 1.1rem; margin-bottom: 1.6rem; }
-.tile { display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: 14px; overflow: hidden; }
+.tile { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: 14px; }
+/* The whole card is the button: it lies over the picture and the text. */
+.open { position: absolute; z-index: 1; inset: -1px; padding: 0; border: 0; border-radius: 14px; background: none; cursor: pointer; }
+.open:hover, .open:active { background: none; transform: none; }
+/* The card moves by whole pixels and is never scaled, so its text and picture stay sharp. Its light and shadow are there
+   all along and only fade in. */
+.tile::before, .other::before { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; pointer-events: none; box-shadow: 0 22px 44px -8px rgba(0, 0, 0, .75), 0 0 46px -4px color-mix(in srgb, var(--glow-color) 62%, transparent), 0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent); }
+[data-no-glow] :is(.tile, .other)::before { box-shadow: 0 22px 44px -8px rgba(0, 0, 0, .75), 0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent); }
+.tile:has(.open:is(:hover, :focus-visible)) { transform: translateY(-10px); } .tile:has(.open:active) { transform: translateY(-4px); }
+.other:is(:hover, :focus-visible) { transform: translateY(-5px); } .other:active { transform: translateY(-2px); }
+.tile:has(.open:is(:hover, :focus-visible))::before, .other:is(:hover, :focus-visible)::before { opacity: 1; }
 .tile.empty .stage3d { opacity: .4; }
-.stage3d { display: flex; align-items: center; justify-content: center; height: var(--stage); padding: 0 6%; overflow: hidden;
+.stage3d { display: flex; align-items: center; justify-content: center; height: var(--stage); padding: 0 6%; overflow: hidden; border-radius: 13px 13px 0 0;
   background: radial-gradient(62% 78% at 50% 44%, color-mix(in oklab, var(--s2) 72%, var(--s3)), color-mix(in oklab, var(--s1) 78%, #000) 100%); }
-/* Three things move: the device, its shadow and the light under it. Only transform and opacity, so nothing is redrawn. */
-.device { position: relative; isolation: isolate; display: block; min-width: 0; padding: 0; border: 0; border-radius: 18px; background: none; }
+/* The device itself: a still picture with a soft light and a shadow under it. */
+.device { position: relative; isolation: isolate; display: block; min-width: 0; }
 .device.keyboard { width: min(100%, calc((var(--stage) - 72px) * 2.6)); }
-.device:hover, .device:active { background: none; transform: none; }
 .device::before, .device::after { content: ""; position: absolute; }
 .device::before { z-index: -2; inset: 3% 1% -1%; border-radius: 36px; background: var(--glow-color); filter: blur(30px); opacity: .34; }
 .device::after { z-index: -1; inset: 9% 1.5% -3%; border-radius: 24px; background: rgba(0, 0, 0, .8); filter: blur(12px); opacity: .75; }
 .device.mouse::before { inset: 4% -4% 1%; border-radius: 45%; } .device.mouse::after { inset: 12% 3% -2.5%; border-radius: 45%; }
 [data-no-glow] .device::before { display: none; }
-.device:hover > *, .device:focus-visible > * { transform: translateY(-12px) scale(1.045); }
-.device:hover::before, .device:focus-visible::before { opacity: .72; transform: scale(1.06); }
-.device:hover::after, .device:focus-visible::after { opacity: .6; transform: translateY(16px) scale(.985); }
-.device:active > * { transform: translateY(-4px) scale(1.015); }
-.device > * { pointer-events: none; }
-.screen[data-view="home"] .device > *, .screen[data-view="home"] .device::before, .screen[data-view="home"] .device::after { transition: transform 460ms var(--pop), opacity 300ms ease !important; }
+.screen[data-view="home"] :is(.tile, .other), .screen[data-view="home"] :is(.tile, .other)::before { transition: transform 420ms var(--pop), opacity 260ms ease !important; }
 .still { position: relative; display: block; width: 100%; } .still.upright { width: auto; height: min(calc(var(--stage) - 64px), var(--natural, 9999px)); max-width: 100%; }
 .still img { display: block; width: 100%; height: 100%; }
 .print { display: block; max-width: 100%; padding: 8px 8px 10px; background: #f4f4f2; border-radius: 4px; } .print img { display: block; width: 100%; height: auto; max-height: calc(var(--stage, 340px) - 90px); object-fit: cover; border-radius: 2px; }
@@ -153,7 +164,7 @@ input[type=radio] { width: 1.3rem; height: 1.3rem; accent-color: var(--hue); mar
 
 .others { background: none; border: 0; padding: 0; } .others h2 { font-size: .98rem; color: var(--muted); font-weight: 600; }
 .other-list { display: flex; flex-wrap: wrap; gap: .8rem; }
-.other { display: flex; align-items: center; gap: .85rem; text-align: left; padding: .6rem 1.1rem .6rem .7rem; background: var(--panel); min-width: 0; }
+.other { position: relative; display: flex; align-items: center; gap: .85rem; text-align: left; padding: .6rem 1.1rem .6rem .7rem; background: var(--panel); min-width: 0; }
 .other .ico { width: 2.9rem; height: 1.9rem; color: var(--muted); }
 .other > span:last-child, .other > span:last-child > * { display: block; line-height: 1.3; min-width: 0; }
 .thumb-photo { flex: none; display: flex; align-items: center; justify-content: center; width: 84px; height: 50px; padding: 5px; border-radius: var(--r); overflow: hidden; background: radial-gradient(80% 90% at 50% 40%, var(--s3), var(--s2)); }
@@ -349,9 +360,7 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .fade { animation: come 200ms ease-out; } @keyframes come { from { opacity: 0; } }
 .under.enter { animation: come 160ms ease-out; }
 
-/* ---- Heavier letters, no movement */
+/* ---- Heavier letters, no movement. The hub's own switch decides about movement: with Windows' animation effects off,
+   which many players do for speed, cards and the bar would otherwise jump. */
 [data-bold] body { font-weight: 560; } [data-bold] :is(h1, h2, h3, b, .name, .cap, .primary, [aria-current="page"], [aria-selected="true"], [aria-pressed="true"], dd) { font-weight: 800; } [data-bold] :is(.hint, .small, .label, dt) { color: var(--text); }
-[data-calm] *, [data-calm] *::before, [data-calm] *::after, [data-calm] .screen[data-view="home"] .device > *, [data-calm] .screen[data-view="home"] .device::before, [data-calm] .screen[data-view="home"] .device::after { animation: none !important; transition: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after, .screen[data-view="home"] .device > *, .screen[data-view="home"] .device::before, .screen[data-view="home"] .device::after { animation: none !important; transition: none !important; }
-}
+[data-calm] *, [data-calm] *::before, [data-calm] *::after, [data-calm] .screen[data-view="home"] :is(.tile, .other), [data-calm] .screen[data-view="home"] :is(.tile, .other)::before { animation: none !important; transition: none !important; }

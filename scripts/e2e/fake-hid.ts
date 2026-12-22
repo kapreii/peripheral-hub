@@ -139,6 +139,7 @@ window.hub = {
   checkUpdate: async () => { await new Promise((r) => setTimeout(r, 60)); return query.has("update") ? { state: "available", version: "9.9.9", notes: "- Something new" } : { state: "current" }; },
   installUpdate: async () => { for (const p of [10, 60, 100]) { progress(p); await new Promise((r) => setTimeout(r, 60)); } return "The download arrived damaged, so it was not started. Try again."; },
   onUpdateProgress: (run) => { progress = run; },
+  idleSeconds: async () => (window as unknown as { __idle?: number }).__idle ?? 0,
   onDevicesChanged: (run) => { devicesChanged = run; },
   onFinish: (run) => { Object.assign(window, { __finish: run }); },
   photo: async (q) => {

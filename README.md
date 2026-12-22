@@ -65,7 +65,7 @@ Laid out like Wootility: tabs on the left, a picture of your keyboard on top (it
 ### G-Wolves Lycan 8K (3955)
 - A picture that lights the button you press, a double-click tester, and a report-rate meter you can switch on
 - Works through the receiver, on the cable, and with both plugged in
-- Battery level. While it charges, the battery turns green with a bolt in it
+- Battery level, live. While it charges, the battery turns green with a bolt in it
 - Polling rate: 125 to 8000 Hz
 - DPI: 1 to 7 stages from 1 to 40000 DPI, with presets. Axis Sync off sets X and Y apart
 - Buttons: each of the 5 can be a mouse button, DPI or polling switch, scroll, media key or app, rapid fire (time and clicks), a keyboard shortcut you press, or disabled. Left and right SPDT
@@ -166,4 +166,4 @@ Made by [kaprei](https://github.com/kapreii), built with Claude.
 
 Free software under the [GNU Affero General Public License v3.0 or later](LICENSE), because the OpenMouse drivers use it. You may use, change and share it. If you share a changed version, share its source under the same license too.
 
-Product names and photos belong to their makers.
+Product names and photos belong to their makers. The X logo (`src/assets/x-logo.svg`) belongs to X Corp. and is not covered by the license above.

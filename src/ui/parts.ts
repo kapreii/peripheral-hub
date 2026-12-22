@@ -11,17 +11,20 @@ function pct(value: number, min: number, max: number): string {
 
 export interface SliderOpts { min: number; max: number; step: number; value: number | null; unit?: string; extra?: string; numberMin?: number; numberStep?: number; hideLabel?: boolean; dpiScale?: boolean }
 
+/** Devices store fractions of their own: a keyboard set to 0.2 mm answers 0.19921875. */
+const shownValue = (v: number) => Math.round(v * 100) / 100;
+
 /** A slider for speed plus an exact-number box; both carry data-edit and save on release. */
 export function slider(edit: string, label: string, o: SliderOpts): string {
   const id = `p-${edit}${o.extra ? o.extra.replace(/data-|\W/g, "") : ""}`;
-  const v = o.value ?? o.min;
+  const v = shownValue(o.value ?? o.min);
   const track = o.dpiScale
     ? { min: 0, max: DPI_POSITIONS, step: 1, value: Math.round(dpiToPosition(v)), attrs: ` data-scale="dpi" aria-valuetext="${v} DPI"` }
     : { min: o.min, max: o.max, step: o.step, value: v, attrs: "" };
   const extra = o.extra ? ` ${o.extra}` : "";
   return `<div class="control">${o.hideLabel ? "" : `<span class="label">${esc(label)}</span>`}<div class="slider-row">
 <input type="range" data-edit="${edit}" data-pair="${id}"${extra}${track.attrs} min="${track.min}" max="${track.max}" step="${track.step}" value="${track.value}" style="--pct:${pct(track.value, track.min, track.max)}" aria-label="${esc(label)}">
-<input type="number" data-edit="${edit}" data-pair="${id}"${extra} min="${o.numberMin ?? o.min}" max="${o.max}" step="${o.numberStep ?? o.step}" value="${o.value ?? ""}" aria-label="${esc(label)} exact value">
+<input type="number" data-edit="${edit}" data-pair="${id}"${extra} min="${o.numberMin ?? o.min}" max="${o.max}" step="${o.numberStep ?? o.step}" value="${o.value === null ? "" : v}" aria-label="${esc(label)} exact value">
 <span class="unit">${esc(o.unit ?? "")}</span></div></div>`;
 }
 

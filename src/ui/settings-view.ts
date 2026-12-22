@@ -27,7 +27,7 @@ export function settingsScreen(app: AppView | null, look: Look, rows: readonly L
 ${slider("textSize", "Text size", { min: TEXT_MIN, max: TEXT_MAX, step: TEXT_STEP, value: look.textSize, unit: "%" })}
 <p class="sample">This is how text looks. Everything around it moves over to make room.</p>
 ${line("bold", look.bold, "Heavier letters", "Thicker strokes everywhere, which stand out more from the background.")}
-${line("calm", look.calm, "No movement", "Pictures, switches and screens change without sliding or fading.")}
+${line("calm", look.calm, "No movement", "Cards, the sidebar, switches and screens change without sliding or fading. This switch counts, not Windows' own animation setting.")}
 <p class="hint">For even stronger contrast, pick the High contrast theme. Ctrl and + or − makes the whole window bigger or smaller, pictures included.</p></section>
 <section><h2>Theme</h2>${themePicker(look.mat, look.custom)}</section>
 <section><h2>Desk</h2><p class="hint">What your devices lie on. It follows the theme until you pick something else.</p>${deskPicker(look.mat, look.desk, look.custom)}</section>

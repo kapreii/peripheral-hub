@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("hub", {
   photo: (q) => ipcRenderer.invoke("photo:get", q),
   setPhoto: (q, data) => ipcRenderer.invoke("photo:own", q, data),
   onDevicesChanged: (run) => { ipcRenderer.on("devices:changed", () => run()); },
+  idleSeconds: () => ipcRenderer.invoke("idle"),
   profiles: {
     list: () => ipcRenderer.invoke("profiles:list"),
     get: (id) => ipcRenderer.invoke("profiles:get", id),

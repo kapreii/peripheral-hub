@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.1 (2026-12-22)
+
+- Fixed: cards, the sidebar and screens jumped instead of gliding on computers where Windows' animation effects are off. The hub's own "No movement" switch decides now
+- The whole card of a device can be pressed and rises smoothly when you point at it, instead of only its picture
+- With the sidebar closed, every device's screen has a Back button; it goes away while the sidebar is open
+- The mouse's battery level is live: read every 10 seconds, on the cable or off it, and changed in place. A mouse that rests on its battery is left alone, so asking never keeps it awake
+- Fixed: the default actuation could show as 0.199… mm instead of 0.2
+- kaprei's name in the corner is now the X logo, in a quiet tone of the theme
+
 ## 0.11.0 (2026-12-22)
 
 - A new look. The pages are in a sidebar that slides in and out, and Graphite is the theme the hub starts with. A theme you already picked stays

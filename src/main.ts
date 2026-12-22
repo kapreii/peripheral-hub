@@ -39,7 +39,7 @@ import { syncPair } from "./ui/sync.ts";
 import { applyLook, themeVars, type Custom } from "./ui/themes.ts";
 import { lookFrom, TEXT_MAX, TEXT_MIN, type Look } from "./ui/look.ts";
 import { fadeFor } from "./ui/transition.ts";
-import { DEFAULT_MOUSE_UI, render, type HubModel, type OtherView } from "./ui/view.ts";
+import { DEFAULT_MOUSE_UI, patchBattery, render, type HubModel, type OtherView } from "./ui/view.ts";
 
 const root = document.getElementById("app")!;
 const model: HubModel = { webhid: "hid" in navigator, view: "home", keyboard: null, mouse: null, message: null, scanning: true, app: null, version: pkg.version };
@@ -74,6 +74,8 @@ declare global {
       /** Every HID interface Windows knows, any brand. */
       listDevices?(): Promise<RawHid[]>;
       onDevicesChanged?(run: () => void): void;
+      /** How long nobody has touched the mouse or keyboard. */
+      idleSeconds?(): Promise<number>;
       /** A device's product photo, fetched by the desktop app from its maker's website and kept on disk. */
       photo?(q: PhotoQuery): Promise<Photo | null>;
       setPhoto?(q: PhotoRequest, data: string | null): Promise<boolean>;
@@ -129,17 +131,17 @@ let drawnView: string | null = null, drawnHtml = "";
 /** The mouse button is down: replacing the page now would drop the drag or swallow the click, so drawing waits. */
 let pointerHeld = false;
 let drawWaiting = false;
+const html = () => render({ ...model, fade: drawnView !== null && fadeFor(drawnView, model.view) });
 function draw() {
   if (pointerHeld) { drawWaiting = true; return; }
   drawWaiting = false;
   if (model.keyboard) model.keyboard.ui = kbUi;
   model.mouseUi = mouseUi;
-  const sameView = drawnView === model.view;
-  const html = render({ ...model, fade: drawnView !== null && fadeFor(drawnView, model.view) });
-  if (sameView && model.view === "home" && html === drawnHtml) return; // nothing to fill in there, so nothing can differ
-  drawnHtml = html;
+  const sameView = drawnView === model.view, next = html();
+  if (sameView && model.view === "home" && next === drawnHtml) return; // nothing to fill in there, so nothing can differ
+  drawnHtml = next;
   const kept = capture(root);
-  root.innerHTML = html;
+  root.innerHTML = next;
   if (sameView) restore(root, kept);
   pendingKeyboard.apply(root, selectionKey());
   pendingMouse.apply(root, "");
@@ -270,7 +272,7 @@ model.photos = {};
 /** In a narrow window the bar lies over the page instead of beside it, and closes by itself after a choice. */
 const railFloats = () => { const s = root.querySelector(".scrim"); return !!s && getComputedStyle(s).display !== "none"; }; // only a narrow window has one
 const SLIDE = { duration: 280, easing: "cubic-bezier(.2, .8, .25, 1)" };
-const still = () => remembered.calm || matchMedia("(prefers-reduced-motion: reduce)").matches;
+const still = () => remembered.calm;
 function toggleRail(open?: boolean) {
   const html = document.documentElement, bar = root.querySelector<HTMLElement>(".rail"), page = root.querySelector<HTMLElement>(".screen");
   if (!bar || !page) return;
@@ -1157,19 +1159,23 @@ async function followProfile() {
 }
 setInterval(followProfile, 1500);
 
-// The battery level: read again every minute, but only while someone can see it.
+// The battery level, live: read every 10 seconds while someone can see it. On its battery, a mouse that nobody moves is
+// left alone, so that asking never keeps it awake; on its cable it is always asked.
+const BATTERY_MS = 10_000, REST_S = 45;
 let batteryAt = Date.now();
 async function refreshBattery(now = false) {
-  if (document.hidden || (!now && Date.now() - batteryAt < (model.mouse?.battery?.charging ? 20_000 : 55_000)) || !mouseClient || !model.mouse?.configurable) return;
+  if (document.hidden || (!now && Date.now() - batteryAt < BATTERY_MS - 500) || !mouseClient || !model.mouse?.configurable) return;
   if (mouseQueue.busy) return; // a refresh reads it too, and would have to wait for a mouse that doesn't answer
+  if (!now && !model.mouse.battery?.charging && (await window.hub?.idleSeconds?.().catch(() => 0) ?? 0) > REST_S) return;
   batteryAt = Date.now();
-  const battery = await mouseClient.readBattery().catch(() => null);
-  if (battery && JSON.stringify(battery) !== JSON.stringify(model.mouse.battery)) {
-    model.mouse.battery = battery;
-    draw();
-  }
+  const client = mouseClient, battery = await diag.quietly(() => client.readBattery()).catch(() => null);
+  if (!battery || !model.mouse || JSON.stringify(battery) === JSON.stringify(model.mouse.battery)) return;
+  const first = !model.mouse.battery;
+  model.mouse.battery = battery;
+  if (first || !patchBattery(root, battery)) return draw();
+  if (model.view === "home") drawnHtml = html(); // what is on the page now, so the next look at it finds nothing to do
 }
-setInterval(() => void refreshBattery(), 20_000);
+setInterval(() => void refreshBattery(), BATTERY_MS);
 
 // Minimized: the key stream closes. Behind other windows the light previews hold still; in front again they go on.
 window.addEventListener("focus", painter.stepEffect);

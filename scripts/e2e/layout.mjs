@@ -24,7 +24,7 @@ function look() {
     if (e.matches(".key") && !e.closest(".tester-kb")) { const inner = [...e.querySelectorAll(".cap, .badge-v")]; for (const i of inner) { const q = i.getBoundingClientRect(); if (q.bottom > r.bottom + 1 || q.top < r.top - 1 || i.scrollWidth > i.clientWidth + 1) out.push(`doesn't fit its key: ${name(i)}`); } if (inner.length === 2 && inner[0].getBoundingClientRect().bottom > inner[1].getBoundingClientRect().top + 3) out.push(`lines overlap on a key: ${name(e)}`); }
   }
   // Controls and texts that aren't inside each other must not share space.
-  const parts = all.filter((e) => e.matches("button, input:not([type=radio]):not(.switch), select, a, summary, h1, h2, h3, p, dt, dd, .label, .name, .unit, .readout, .switch, .toggle > span, .still, .drawn-kb, .mouse3d, .battery, output") && !e.closest(".kb") && !e.matches(".burger, .device") && !(e.closest(".rail") && getComputedStyle(e.closest(".rail")).position === "fixed"));
+  const parts = all.filter((e) => e.matches("button, input:not([type=radio]):not(.switch), select, a, summary, h1, h2, h3, p, dt, dd, .label, .name, .unit, .readout, .switch, .toggle > span, .still, .drawn-kb, .mouse3d, .battery, output") && !e.closest(".kb") && !e.matches(".burger, .open") && !(e.closest(".rail") && getComputedStyle(e.closest(".rail")).position === "fixed"));
   const sticky = (e) => e.closest(".kb-main > .kb, .kb-tabs, .ms-stage, .toast");
   for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
     const x = parts[i], y = parts[j];

@@ -107,6 +107,15 @@ function batteryMeter(b: LycanBattery | null | undefined): string {
 <span class="battery-text">${shown}%${b.charging ? ", charging" : ""}</span></span>`;
 }
 
+const batteryAside = (b: LycanBattery) => `${b.charging ? BOLT : ""}${shownPercent(b)}%`;
+/** Shows a new battery level wherever one is on the page. Nothing else is touched, so a card under the pointer stays up. */
+export function patchBattery(root: ParentNode, b: LycanBattery): boolean {
+  const meters = root.querySelectorAll("[data-battery]"), asides = root.querySelectorAll("[data-battery-aside]");
+  meters.forEach((m) => { m.outerHTML = batteryMeter(b); });
+  asides.forEach((a) => { a.innerHTML = batteryAside(b); });
+  return meters.length + asides.length > 0;
+}
+
 const icon = (inner: string) => `<svg class="ico" viewBox="0 0 28 28" aria-hidden="true">${inner}</svg>`;
 const NAV = {
   home: icon('<rect x="4" y="5" width="20" height="12" rx="2.5"/><path d="M14 17v6M9 23h10"/>'),
@@ -120,11 +129,11 @@ const burger = (m: HubModel) => `<button class="burger" data-action="rail" aria-
 
 /** The bar on the left: every device and the settings, from every screen. */
 function rail(m: HubModel): string {
-  const item = (on: boolean, attrs: string, art: string, name: string, aside = "") =>
-    `<button class="nav" ${attrs}${on ? ` aria-current="page"` : ""}>${art}<span>${esc(name)}</span>${aside ? `<span class="aside">${aside}</span>` : ""}</button>`;
+  const item = (on: boolean, attrs: string, art: string, name: string, aside = "", asideAttrs = "") =>
+    `<button class="nav" ${attrs}${on ? ` aria-current="page"` : ""}>${art}<span>${esc(name)}</span>${aside ? `<span class="aside"${asideAttrs}>${aside}</span>` : ""}</button>`;
   const others = (m.others ?? []).map((o) => item(m.view === "other" && m.other?.device.id === o.id, `data-action="open-other" data-id="${esc(o.id)}"`, NAV[o.kind], fullName(o)));
   const own = [m.keyboard ? item(m.view === "keyboard", `data-action="open-keyboard"`, NAV.keyboard, m.keyboard.name) : "",
-    m.mouse ? item(m.view === "mouse", `data-action="open-mouse"`, NAV.mouse, m.mouse.name, m.mouse.battery ? `${m.mouse.battery.charging ? BOLT : ""}${shownPercent(m.mouse.battery)}%` : "") : ""];
+    m.mouse ? item(m.view === "mouse", `data-action="open-mouse"`, NAV.mouse, m.mouse.name, m.mouse.battery ? batteryAside(m.mouse.battery) : "", " data-battery-aside") : ""];
   const devices = [...own, ...others].join("");
   return `<nav class="rail" id="rail" aria-label="Peripheral Hub"><span class="brand">Peripheral Hub</span>
 ${item(m.view === "home", `data-action="home"`, NAV.home, "Your setup")}
@@ -150,7 +159,7 @@ function home(m: HubModel): string {
   const tile = (slot: "keyboard" | "mouse", device: { name: string; loading?: boolean; error?: string | null } | null, art: string, extra = "", other?: AnyDevice) => {
     const open = other ? `data-action="open-other" data-id="${esc(other.id)}"` : `data-action="open-${slot}"`;
     return device
-      ? `<div class="tile" data-tile="${slot}"><span class="stage3d"><button class="device ${slot}" ${open} aria-label="Open ${esc(device.name)}">${art}</button></span><span class="plate"><span class="name">${esc(device.name)}</span>${extra}${device.loading ? `<span class="small">Reading its settings…</span>` : device.error ? `<span class="warn">${esc(device.error)}</span>` : ""}</span></div>`
+      ? `<div class="tile" data-tile="${slot}"><button class="open" ${open} aria-label="Open ${esc(device.name)}"></button><span class="stage3d"><span class="device ${slot}">${art}</span></span><span class="plate"><span class="name">${esc(device.name)}</span>${extra}${device.loading ? `<span class="small">Reading its settings…</span>` : device.error ? `<span class="warn">${esc(device.error)}</span>` : ""}</span></div>`
       : `<div class="tile empty" data-tile="${slot}"><span class="stage3d">${art}</span><span class="plate"><span class="name">${m.scanning ? "Looking…" : "Not detected"}</span></span></div>`;
   };
   const onDesk = (o: AnyDevice | undefined) => o ? { name: fullName(o) } : null;
@@ -162,7 +171,7 @@ function home(m: HubModel): string {
   const msFacts = facts([st ? ["DPI", String(st.stages[st.activeStage]?.x ?? "?")] : null, st?.pollingHz ? ["Polling", `${st.pollingHz} Hz`] : null, mouse?.battery ? ["Battery", batteryMeter(mouse.battery)] : null]);
   const others = all.filter((o) => o !== otherKb && o !== otherMouse), photo = (id: string) => m.photos?.[id] ?? null;
   const otherArt = (o: AnyDevice) => { const p = photo(o.id); return p ? thumb(p) : OTHER_ICON[o.kind]; };
-  return `${top("Your setup", { extra: m.webhid ? `<button data-action="rescan">Rescan devices</button>` : "" })}
+  return `${top("Your setup", { home: true, extra: m.webhid ? `<button data-action="rescan">Rescan devices</button>` : "" })}
 ${m.webhid ? "" : `<p class="warn">The hub can't reach USB devices from here. Close this window and start Peripheral Hub.exe.</p>`}
 <main class="tiles desk">
 ${otherKb ? tile("keyboard", onDesk(otherKb), keyboardArt(photo(otherKb.id)), "", otherKb) : tile("keyboard", kb, keyboardArt(kb ? photo("keyboard") : null), kbFacts + (update ? `<span class="badge">Firmware update available</span>` : ""))}
@@ -227,9 +236,11 @@ ${groups.map((g) => `<section class="${g === "Lighting" ? "hue-mint" : "hue-lila
 }
 
 /** Who made it: small, in the corner of every screen, in the theme's color. */
-const BY = `<a class="by" href="https://x.com/kkaprei" target="_blank" rel="noreferrer" title="kaprei on Twitter" aria-label="kaprei on Twitter">@kkaprei</a>`;
-function top(title: string, { extra = "", photo }: { extra?: string; photo?: PhotoView | null } = {}): string {
-  return `<header>${photo ? thumb(photo) : ""}<h1>${esc(title)}</h1>${extra}${BY}</header>`;
+const BY = `<a class="by" href="https://x.com/kkaprei" target="_blank" rel="noreferrer" title="kaprei on X (Twitter)" aria-label="kaprei on X (Twitter)"><i aria-hidden="true"></i></a>`;
+/** Only seen while the bar with "Your setup" is away (styles.css). */
+const BACK = `<button class="back" data-action="home" aria-label="Back to your setup" title="Back to your setup"><svg class="ico" viewBox="0 0 28 28" aria-hidden="true"><path d="M23 14H6M12.5 7L5.5 14l7 7"/></svg></button>`;
+function top(title: string, { extra = "", photo, home = false }: { extra?: string; photo?: PhotoView | null; home?: boolean } = {}): string {
+  return `<header>${home ? "" : BACK}${photo ? thumb(photo) : ""}<h1>${esc(title)}</h1>${extra}${BY}</header>`;
 }
 
 function keyboardSection(m: HubModel): string {

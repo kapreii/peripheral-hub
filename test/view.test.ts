@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 // @vitest-environment jsdom
 import { DEFAULT_LOOK } from "../src/ui/look.ts";
 import { beforeEach, describe, expect, test } from "vitest";
-import { render, type HubModel } from "../src/ui/view.ts";
+import { patchBattery, render, type HubModel } from "../src/ui/view.ts";
 import { THEMES } from "../src/ui/themes.ts";
 import type { LycanSnapshot } from "../src/drivers/lycan/client.ts";
 
@@ -367,18 +367,53 @@ describe("other brands on the home screen", () => {
 });
 
 describe("opening a device", () => {
-  test("only its picture is a button; its name and values are plain text", () => {
+  test("the whole card is one button, named after the device, that lies over its picture and its text", () => {
     show({ ...base, keyboard: kb(), mouse: ms() });
     for (const slot of ["keyboard", "mouse"]) {
-      const open = qa(`.tile [data-action="open-${slot}"]`); expect(open, slot).toHaveLength(1);
-      expect(open[0].tagName).toBe("BUTTON"); expect(open[0].querySelector("svg, img")).not.toBeNull();
-      const name = q(`[data-tile="${slot}"] .name`)!; expect(name.closest("[data-action]")).toBeNull(); expect(name.querySelector("svg")).toBeNull();
-      expect(q(`[data-tile="${slot}"] .facts`)!.closest("[data-action]")).toBeNull();
+      const open = qa(`[data-tile="${slot}"] [data-action="open-${slot}"]`); expect(open, slot).toHaveLength(1);
+      expect(open[0].tagName).toBe("BUTTON"); expect(open[0].parentElement).toBe(q(`[data-tile="${slot}"]`)); // as large as the card, not as its picture
+      expect(open[0].children).toHaveLength(0);
+      expect(qa(`[data-tile="${slot}"] button`)).toHaveLength(1);
     }
     expect(q('.tile [data-action="open-mouse"]')!.getAttribute("aria-label")).toBe("Open G-Wolves Lycan");
   });
   test("with nothing plugged in there is nothing to press, and no glow", () => {
-    show(base); expect(q(".device")).toBeNull();
+    show(base); expect(q(".device, .tile button")).toBeNull();
+  });
+});
+
+describe("the way back", () => {
+  test("every screen but the home screen has a Back button at the start of its title, and it leads home", () => {
+    const app = { startHidden: false, closeToTray: false, openAtLogin: false, blockedByWindows: false }, other = { id: "3434:0b10", vendorId: 0x3434, productId: 0x0b10, kind: "keyboard" as const, brand: "Keychron", name: "Q1 HE" };
+    for (const view of ["keyboard", "mouse", "other", "settings"] as const) {
+      show({ ...base, view, app, keyboard: kb(), mouse: ms(), others: [other], other: { device: other, loading: false, error: null, note: null, facts: [], controls: null } });
+      const back = qa("header .back"); expect(back, view).toHaveLength(1);
+      expect([back[0].tagName, back[0].getAttribute("data-action"), back[0].getAttribute("aria-label")]).toEqual(["BUTTON", "home", "Back to your setup"]);
+      expect(back[0]).toBe(q("header")!.firstElementChild);
+    }
+    show({ ...base, keyboard: kb(), mouse: ms() }); expect(q(".back")).toBeNull();
+  });
+});
+
+describe("the battery level, live", () => {
+  const at = (percent: number, charging = false) => ({ percent, charging });
+  test("changes where it is shown, and touches nothing else on the page", () => {
+    show({ ...base, keyboard: kb(), mouse: ms({ battery: at(48) }) });
+    const card = q('[data-tile="mouse"]'), picture = q('[data-tile="mouse"] .stage3d'), side = q('.rail [data-action="open-mouse"]');
+    expect(patchBattery(document.body, at(47))).toBe(true);
+    expect(q("[data-battery] .battery-text")!.textContent).toBe("47%"); expect(q('.rail [data-battery-aside]')!.textContent).toBe("47%");
+    expect([q('[data-tile="mouse"]'), q('[data-tile="mouse"] .stage3d'), q('.rail [data-action="open-mouse"]')]).toEqual([card, picture, side]);
+  });
+  test("plugging in turns it green with a bolt, unplugging turns it back", () => {
+    show({ ...base, mouse: ms({ battery: at(12) }) });
+    patchBattery(document.body, at(12, true)); expect(q("[data-battery]")!.hasAttribute("data-charging")).toBe(true); expect(qa(".bolt").length).toBe(2); expect(q(".battery-text")!.textContent).toBe("12%, charging");
+    patchBattery(document.body, at(13)); expect(q("[data-battery]")!.hasAttribute("data-charging")).toBe(false); expect(q(".bolt")).toBeNull();
+  });
+  test("without a place for it, it says so, and the page has to be drawn", () => {
+    show({ ...base, mouse: ms({ battery: null }) }); expect(patchBattery(document.body, at(50))).toBe(false);
+  });
+  test("on the mouse's own screen too", () => {
+    show({ ...base, view: "mouse", mouse: ms({ battery: at(80) }) }); patchBattery(document.body, at(79)); expect(q("main [data-battery] .battery-text, .screen [data-battery] .battery-text")!.textContent).toBe("79%");
   });
 });
 
@@ -431,7 +466,7 @@ describe("photos", () => {
   });
   test("other devices show their photo on the home screen", () => {
     show({ ...base, others: [other], photos: { "3434:0b10": photo() } });
-    expect(q('[data-action="open-other"] img')).not.toBeNull();
+    expect(q('[data-tile="keyboard"] [data-action="open-other"] ~ .stage3d img, .other[data-action="open-other"] img')).not.toBeNull();
   });
   test("the mouse screen has the color picker under the picture, and none when there is nothing to pick", () => {
     show({ ...base, view: "mouse", mouse: ms(), photos: { mouse: photo({ site: "shop.g-wolves.com", colors: ["Violet", "Black"], color: "Black" }) } });

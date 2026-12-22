@@ -237,13 +237,14 @@ async function readKeyboard(handle: HIDDevice) {
   const global = ops ? await quiet("keyboard settings", () => ops.readGlobal()) : null;
   const slots = ops ? await quiet("profile count", () => ops.profileCount()) : null;
   const running = ops ? await quiet("running settings", () => ops.runningDiffers()) : null;
+  const light = ops ? await quiet("light", () => ops.runningLight()) : null;
   if (running) diag.add("note", `the keyboard runs something else than its profile: ${JSON.stringify(running)}`);
   const layers = await quiet("key layers", () => remap.readLayers(4));
   const usable = ops && layers && layers[0] ? layers : null; // without a known profile there is nothing safe to write to
   return {
     status: { ...wootingStatusView(status), ...(slots ? { profileCount: slots } : {}) },
     data: keyboardData({
-      status, perKeyActuation, perKeyRapid, akc: akc as never, rgbCore, rgbColor: colors && mostUsed(colors), colors, global, running, slots, layers: usable,
+      status, perKeyActuation, perKeyRapid, akc: akc as never, rgbCore, rgbColor: colors && mostUsed(colors), colors, global, running, light, slots, layers: usable,
       layerNote: usable ? null : "The key layers could not be read from this keyboard.",
     }),
     remap,
@@ -568,9 +569,10 @@ function wakeMouse(now: unknown = false) {
 /**
  * Queues one keyboard write; `key` names the control, so a newer value for it replaces one still waiting.
  * The keyboard is made to run what was saved, unless `load` is false (nothing was saved, or the change does that itself).
+ * Its light stays as it is on the keyboard, unless `load` is "light": then the change is about the light, or brings its own.
  * The board is read again and the page redrawn once nothing else is waiting. Resolves to true when it saved.
  */
-async function keyboardWrite(key: string, label: string, run: (ops: WootingOps, client: WootingHidClient) => Promise<unknown>, load = true): Promise<boolean> {
+async function keyboardWrite(key: string, label: string, run: (ops: WootingOps, client: WootingHidClient) => Promise<unknown>, load: boolean | "light" = true): Promise<boolean> {
   let saved = false;
   await keyboardQueue.add(key, async () => {
     let failure: string | null = null;
@@ -585,7 +587,7 @@ async function keyboardWrite(key: string, label: string, run: (ops: WootingOps, 
       }
       const ops = keyboardOps, client = keyboardClient;
       if (load) {
-        const { running, counter } = await ops.commit(() => run(ops, client));
+        const { running, counter } = await ops.commit(() => run(ops, client), { light: load === "light" });
         diag.add("note", `saved; running it: ${running ? "yes" : "no"}; save counter ${counter ?? "unknown"}`);
       } else await run(ops, client);
       saved = true;
@@ -810,7 +812,7 @@ root.addEventListener("click", async (e) => {
     case "use-saved": await keyboardWrite("use-saved", "Loading the saved settings", (ops) => ops.useSaved()); break;
     case "lights-on": {
       const data = model.keyboard?.data;
-      if (data) await keyboardWrite("rgbBrightness", "Turning the lights on", (ops) => ops.setRgbBrightness(brightnessRaw(lightLimit(data, kbUi))));
+      if (data) await keyboardWrite("rgbBrightness", "Turning the lights on", (ops) => ops.setRgbBrightness(brightnessRaw(lightLimit(data, kbUi))), "light");
       break;
     }
     case "light-unlock-ask": kbUi.confirmLight = true; draw(); break;
@@ -840,7 +842,7 @@ root.addEventListener("click", async (e) => {
     case "saved-load-ask": kbUi.confirmLoad = d.id!; draw(); break;
     case "saved-load": {
       const file = await savedProfile(d.id!);
-      if (file) await keyboardWrite("saved-load", `Loading "${file.name}"`, async (ops) => { await importProfile(ops, file); await ops.rename(file.name); });
+      if (file) await keyboardWrite("saved-load", `Loading "${file.name}"`, async (ops) => { await importProfile(ops, file); await ops.rename(file.name); }, "light");
       break;
     }
     case "saved-add": {
@@ -855,7 +857,7 @@ root.addEventListener("click", async (e) => {
     case "profile-import-yes": {
       const file = chosenBackup;
       chosenBackup = null;
-      if (file && confirmed) await keyboardWrite("import", "Restoring the backup", (ops) => importProfile(ops, file));
+      if (file && confirmed) await keyboardWrite("import", "Restoring the backup", (ops) => importProfile(ops, file), "light");
       break;
     }
     case "pick-code": kbUi.picked = kbUi.picked === Number(d.code) ? null : Number(d.code); draw(); break;
@@ -975,7 +977,7 @@ root.addEventListener("change", async (e) => {
   const send = async (label: string, run: (ops: WootingOps) => Promise<unknown>, wrong: string | null = null) => {
     if (wrong) return void problem(wrong);
     pendingKeyboard.set(el, selectionKey());
-    await keyboardWrite(edit.startsWith("key") ? `${edit} ${keys}` : edit, label, run);
+    await keyboardWrite(edit.startsWith("key") ? `${edit} ${keys}` : edit, label, run, edit === "rgbBrightness" ? "light" : true);
   };
   switch (edit) {
     case "keyActuation":

@@ -95,6 +95,8 @@ Switch on "Use this deck with the hub", press a key on the screen, and choose wh
 
 Keys for the microphone, the filters, recording and streaming get a red frame while that is on. Dials turn the volume of Windows. The deck goes on working while the hub sits in the tray.
 
+This part was built with a simulated deck and the open library that knows all of them, not yet with a real one. If something is off on yours, please [say so](https://github.com/kapreii/peripheral-hub/issues). The touch strips of the + and the Neo stay empty for now.
+
 A deck listens to one program at a time, so quit Elgato's own program first. For OBS, switch on its WebSocket server (Tools, WebSocket Server Settings) and type its password into the hub once; Windows keeps it encrypted for your user account.
 
 ### Webcams and controllers

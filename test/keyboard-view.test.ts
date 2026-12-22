@@ -267,7 +267,7 @@ describe("Tachyon and the lights", () => {
   });
   test("lights at 0 % are pointed out, with a button to turn them on", () => {
     show(data({ rgb: rgb(0) }), ui({ tab: "rgb" }));
-    expect(q(".panel")?.textContent).toMatch(/lights are off/i);
+    expect(q(".panel")?.textContent).toMatch(/lights are off, and stay off/i); expect(q(".panel .ask")).toBeNull(); // a remark, not a warning
     expect(q('[data-action="lights-on"]')).not.toBeNull();
     show(data({ rgb: rgb(5) }), ui({ tab: "rgb" }));
     expect(q('[data-action="lights-on"]')).toBeNull();
@@ -277,18 +277,17 @@ describe("Tachyon and the lights", () => {
 describe("a keyboard that isn't running its saved profile", () => {
   test("says what it runs instead, on every tab, with one button to load the profile", () => {
     for (const tab of ["actuation", "rgb", "profiles"] as const) {
-      show(data({ running: { tachyon: false, brightness: 0 } }), ui({ tab }));
-      expect(q(".kb-main .ask")?.textContent).toMatch(/Tachyon mode off.*lights at 0 %/);
+      show(data({ running: { tachyon: false } }), ui({ tab }));
+      expect(q(".kb-main .ask")?.textContent).toMatch(/Tachyon mode off/);
       expect(qa('[data-action="use-saved"]')).toHaveLength(1);
     }
     show(data({ running: null }), ui());
     expect(q('[data-action="use-saved"]')).toBeNull();
   });
-  test("names only what is different, so lights that are off on purpose aren't blamed", () => {
-    const says = (running: { tachyon: boolean | null; brightness: number | null }) => { show(data({ running }), ui()); return q(".kb-main > .ask p")!.textContent; };
-    expect(says({ tachyon: false, brightness: null })).toBe("Right now it runs with Tachyon mode off.");
-    expect(says({ tachyon: null, brightness: 40 })).toBe("Right now it runs with the lights at 40 %.");
-    expect(says({ tachyon: null, brightness: null })).toBe("Right now it runs with other actuation or Rapid Trigger settings.");
+  test("names what is different; lights that are off on purpose are never blamed", () => {
+    const says = (running: { tachyon: boolean | null }) => { show(data({ running }), ui()); return q(".kb-main > .ask p")!.textContent; };
+    expect(says({ tachyon: false })).toBe("Right now it runs with Tachyon mode off.");
+    expect(says({ tachyon: null })).toBe("Right now it runs with other actuation or Rapid Trigger settings.");
   });
 });
 
@@ -352,7 +351,7 @@ describe("profiles saved in the hub", () => {
     show(data(one), ui({ tab: "profiles", saved, confirmForget: "a" })); expect(q('[data-action="saved-delete"]')!.dataset.id).toBe("a");
   });
   test("the keyboard running something else can be put right in both directions", () => {
-    show(data({ running: { tachyon: false, brightness: 0 } }), ui());
+    show(data({ running: { tachyon: false } }), ui());
     expect(qa(".kb-main > .ask [data-action]").map((b) => b.dataset.action)).toEqual(["use-saved", "keep-running"]);
   });
 });

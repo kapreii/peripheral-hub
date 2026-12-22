@@ -86,9 +86,11 @@ function withTachyon(kbase: Uint8Array, on: boolean) {
 }
 
 /** What the keyboard is doing right now, where that isn't what its profile holds; null for what is the same. */
-export interface RunningNow { tachyon: boolean | null; brightness: number | null }
+export interface RunningNow { tachyon: boolean | null }
 export interface BaseChanges { actuationMm?: number; rapidTriggerEnabled?: boolean; rapidTriggerSensitivityMm?: number; tachyon?: boolean; tickRate?: 0 | 1 | 2 }
 export interface GlobalSettings { dimMinutes: number | null; offMinutes: number | null; debounceFilter: boolean; invertNumLock: boolean }
+
+const lightOf = (rgbCore: Uint8Array | null) => { const b = rgbCore && getBytes(rgbCore, 1); return b ? getVarint(b, 1) ?? 0 : null; };
 
 export class WootingOps {
   constructor(readonly io: WootingIo, readonly profile: number) {}
@@ -101,10 +103,12 @@ export class WootingOps {
   /**
    * Runs one change, then makes the keyboard use it: moves the save counter if the change didn't, and loads the saved
    * profile into the running copy. `running` is false when the keyboard goes on running something else.
+   * Unless the change is about the light's brightness (`light`), the light stays the way it is on the keyboard.
    */
-  async commit(change: () => Promise<unknown>): Promise<{ running: boolean; counter: number | null }> {
+  async commit(change: () => Promise<unknown>, { light = false } = {}): Promise<{ running: boolean; counter: number | null }> {
     const before = await this.saveCounter();
     try {
+      if (!light) await this.keepLight();
       await change();
     } catch (e) {
       await this.reload().catch(() => {}); // half-sent lights must not stay on
@@ -115,7 +119,7 @@ export class WootingOps {
     let running = false;
     for (const ms of CONFIRM_DELAYS) {
       if (ms) await this.io.wait(ms);
-      running = (await this.runningDiffers().catch(() => ({}))) === null;
+      running = (await this.runningDiffers({ light }).catch(() => ({}))) === null;
       if (running) break;
     }
     return { running, counter: await this.saveCounter() };
@@ -205,30 +209,42 @@ export class WootingOps {
     await this.io.wait(RELOAD_MS);
   }
 
+  private async running(command: number): Promise<Uint8Array | null> {
+    const reply = await this.io.query(command, RUNNING);
+    return reply && reply[2] === command && wootingReplyOk(reply) ? decodeWootingReplyBody(reply, command, { multiReport: true }) : null;
+  }
+  /** Brightness the keyboard shows right now, 0 to 255, whatever its profile holds; null when it doesn't tell. */
+  async runningLight(): Promise<number | null> { return lightOf(await this.running(CMD.rgbCore)); }
+
   /**
-   * Tachyon and brightness as the keyboard runs them, when that isn't what this profile holds; null when it is, or
-   * when the board doesn't tell. Brightness isn't compared during Tachyon, where the keyboard may limit it itself.
+   * Loading the saved profile would undo a light that was turned down or off on the keyboard itself. So the profile
+   * takes over the brightness the keyboard has, before anything else is saved. Tachyon's own limit is no such choice.
    */
-  async runningDiffers(): Promise<RunningNow | null> {
-    const running = async (command: number) => {
-      const reply = await this.io.query(command, RUNNING);
-      return reply && reply[2] === command && wootingReplyOk(reply) ? decodeWootingReplyBody(reply, command, { multiReport: true }) : null;
-    };
-    const runs = getBytes((await running(CMD.base)) ?? new Uint8Array(), 1);
+  private async keepLight() {
+    const now = await this.runningLight(), saved = lightOf(await this.body(CMD.rgbCore).catch(() => null));
+    if (now === null || saved === null || now === saved || now === Math.min(saved, TACHYON_BRIGHTNESS)) return;
+    await this.setRgbBrightness(now);
+  }
+
+  /**
+   * What the keyboard runs when that isn't what this profile holds; null when it is, or when the board doesn't tell.
+   * The light counts only after changing it (`light`): turned down on the keyboard, it is a choice and not a fault.
+   * During Tachyon it never does, because the keyboard may limit it itself.
+   */
+  async runningDiffers({ light = false } = {}): Promise<RunningNow | null> {
+    const runs = getBytes((await this.running(CMD.base)) ?? new Uint8Array(), 1);
     if (!runs) return null;
     const { kbase } = await this.readBase();
     const tachyon = tachyonOf(runs), sameTachyon = tachyon === tachyonOf(kbase);
-    const light = (body: Uint8Array | null) => { const b = body && getBytes(body, 1); return b ? getVarint(b, 1) ?? 0 : null; };
-    const now = light(await running(CMD.rgbCore)), saved = light(await this.body(CMD.rgbCore).catch(() => null));
-    const sameLight = tachyon > 0 || now === null || saved === null || now === saved;
+    const now = light && tachyon === 0 ? await this.runningLight() : null;
+    const sameLight = now === null || now === (lightOf(await this.body(CMD.rgbCore).catch(() => null)) ?? now);
     const sameRest = BASE_FIELDS.every((f) => f === 5 || f === 9 || (getVarint(runs, f) ?? 0) === (getVarint(kbase, f) ?? 0));
-    return sameTachyon && sameLight && sameRest ? null : { tachyon: sameTachyon ? null : tachyon > 0, brightness: sameLight ? null : Math.round((now! / 255) * 100) };
+    return sameTachyon && sameLight && sameRest ? null : { tachyon: sameTachyon ? null : tachyon > 0 };
   }
 
   /** The other way around: saves what the keyboard is running, such as a brightness set with its own keys. */
   async keepRunning() {
-    const running = async (command: number) => { const r = await this.io.query(command, RUNNING); return r && wootingReplyOk(r) ? decodeWootingReplyBody(r, command, { multiReport: true }) : null; };
-    const base = getBytes((await running(CMD.base)) ?? new Uint8Array(), 1), light = getBytes((await running(CMD.rgbCore)) ?? new Uint8Array(), 1);
+    const base = getBytes((await this.running(CMD.base)) ?? new Uint8Array(), 1), light = getBytes((await this.running(CMD.rgbCore)) ?? new Uint8Array(), 1);
     if (!base) throw new Error("The keyboard did not say what it is running.");
     const { body, kbase } = await this.readBase();
     let next = kbase;

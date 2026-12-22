@@ -4,6 +4,7 @@ import {
 } from "@openmouse/keyboard-protocol/wooting";
 import { FakeWooting } from "./fixtures/fake-wooting.ts";
 import { importProfile, WootingOps } from "../src/drivers/wooting/ops.ts";
+import { frameProfileOutput } from "../src/drivers/wooting/keymap.ts";
 import { getBytes, getVarint, setBytes } from "../src/drivers/wooting/proto.ts";
 import { encodeWootingRgbColors, decodeWootingRgbColors } from "@openmouse/keyboard-protocol/wooting";
 
@@ -211,19 +212,19 @@ describe("the keyboard runs what was saved", () => {
   test("a failed change leaves the keyboard running its saved profile", async () => {
     const board = lit(), ops = new WootingOps(board, 0);
     board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]);
-    await expect(ops.commit(async () => { throw new Error("no"); })).rejects.toThrow("no");
-    expect(brightnessOf(board.running(0x32))).toBe(255);
+    await expect(ops.commit(async () => { await board.output(frameProfileOutput(0x16, { save: false, profileIndex: 0 }, board.get(0x32, 0)!.map((b, i) => (i === 3 ? 0x90 : b)))); throw new Error("half-way"); })).rejects.toThrow("half-way");
+    expect(brightnessOf(board.running(0x32))).toBe(0); // half-sent lights are gone, and off is still off
   });
   test("settings the keyboard runs differently are found, and only then", async () => {
     const board = lit(), ops = new WootingOps(board, 0);
     expect(await ops.runningDiffers()).toBeNull();
     board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]);
-    expect(await ops.runningDiffers()).toEqual({ tachyon: null, brightness: 0 }); // null: the same as saved
+    expect(await ops.runningDiffers()).toBeNull(); // a light turned down on the keyboard is a choice, not a fault
     board.run(0x32, board.get(0x32, 0)!);
     board.run(0x27, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x01));
-    expect(await ops.runningDiffers()).toEqual({ tachyon: true, brightness: null });
+    expect(await ops.runningDiffers()).toEqual({ tachyon: true });
     board.run(0x27, base(0x08, 0xb4, 0x86, 0x01, 0x18, 0x01, 0x28, 0x00));
-    expect(await ops.runningDiffers()).toEqual({ tachyon: null, brightness: null });
+    expect(await ops.runningDiffers()).toEqual({ tachyon: null });
   });
   test("what the keyboard runs can be kept: it is saved into the profile, and the rest of the profile stays", async () => {
     const board = lit(0, 255), ops = new WootingOps(board, 0);
@@ -255,6 +256,43 @@ describe("Wootility's save counter", () => {
     await ops.commit(() => ops.rename("Ranked"));
     expect(board.counters[0]).toBe(98);
   });
+});
+
+describe("the lights stay the way they are on the keyboard", () => {
+  // Told by the owner of the 60HE: lights off is how the keyboard is meant to be.
+  const off = [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00];
+  const dark = () => { const board = lit(0, 255); board.run(0x32, off); return { board, ops: new WootingOps(board, 0) }; };
+  /** Brightness of everything the hub ever sent to the lights: 0 all along means they didn't even flash. */
+  const sent = (board: FakeWooting) => board.outputs.filter((o) => o.command === 0x16).map((o) => brightnessOf(o.body) ?? 0);
+
+  test.each([
+    ["turning Tachyon on", (o: WootingOps) => o.setTachyon(true)], ["turning Tachyon off", (o: WootingOps) => o.setTachyon(false)],
+    ["another actuation", (o: WootingOps) => o.setBase({ actuationMm: 1 })], ["another name", (o: WootingOps) => o.rename("Main")],
+    ["another color", (o: WootingOps) => o.setRgbColor(0xf800)], ["an effect", (o: WootingOps) => o.setRgbEffect("wave")], ["using the saved settings", (o: WootingOps) => o.useSaved()],
+  ] as const)("off stays off, without a flash: %s", async (_name, change) => {
+    const { board, ops } = dark(); await ops.commit(() => change(ops));
+    expect(brightnessOf(board.running(0x32)) ?? 0).toBe(0); expect(Math.max(0, ...sent(board))).toBe(0);
+    expect(brightnessOf(board.get(0x32, 0)) ?? 0).toBe(0); // also after plugging it in again
+  });
+  test("a light turned down with the keyboard's own keys stays there too", async () => {
+    const board = lit(0, 255), ops = new WootingOps(board, 0); board.run(0x32, [0x0a, 0x02, 0x08, 0x28, 0x22, 0x00]);
+    await ops.commit(() => ops.setBase({ actuationMm: 1 })); expect(brightnessOf(board.running(0x32))).toBe(40);
+    expect([...getBytes(board.get(0x32, 0)!, 2)!]).toEqual([0x05]); // and nothing else about the lights changes
+  });
+  test("only the brightness slider itself changes the brightness", async () => {
+    const { board, ops } = dark(); expect(await ops.commit(() => ops.setRgbBrightness(64), { light: true })).toMatchObject({ running: true });
+    expect([brightnessOf(board.running(0x32)), brightnessOf(board.get(0x32, 0))]).toEqual([64, 64]);
+  });
+  test("a brightness the keyboard doesn't take is still reported", async () => {
+    const board = lit(0, 255), ops = new WootingOps(board, 0); board.ignoreReload = true;
+    const change = ops.commit(async () => { await ops.setRgbBrightness(64); board.run(0x32, off); }, { light: true }); expect(await change).toMatchObject({ running: false });
+  });
+  test("where both are the same, no light is written at all", async () => { const board = lit(0, 120), ops = new WootingOps(board, 0); await ops.commit(() => ops.setBase({ actuationMm: 1 })); expect(sent(board)).toEqual([]); });
+  test("Tachyon's own 70 % limit is not mistaken for a choice", async () => {
+    const board = lit(0, 255), ops = new WootingOps(board, 0); board.set(0x27, 0, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x01)); board.run(0x32, [0x0a, 0x03, 0x08, 0xb3, 0x01, 0x22, 0x00]);
+    await ops.commit(() => ops.setBase({ actuationMm: 1 })); expect(brightnessOf(board.get(0x32, 0))).toBe(255);
+  });
+  test("what the keyboard shows is what the hub shows", async () => { const { ops } = dark(); expect(await ops.runningLight()).toBe(0); expect(await new WootingOps(lit(0, 120), 0).runningLight()).toBe(120); });
 });
 
 describe("Tachyon and the lights, as in Wootility", () => {

@@ -390,7 +390,7 @@ function rgbPanel(data: KeyboardData, ui: KeyboardUi): string {
 <label class="swatch custom" title="Any color"><input type="color" data-edit="${n ? "keyColor" : "rgbColor"}" value="${esc(current ?? "#ffffff")}" aria-label="Any color"></label></div>`;
   return `<h2>RGB settings</h2>${data.tachyon ? `<p class="warn">Tachyon mode is on, so the keyboard keeps its effects off. Turn it off on the Actuation Point tab to see them.</p>` : ""}
 <h3>Paint</h3><p>${n ? `Pick a color for the <b>${n} selected key${n === 1 ? "" : "s"}</b>.` : "Select keys to paint only those, or pick a color now for the whole keyboard."}</p>${swatches}${selectionTools}
-<h3>Light</h3>${data.rgb.brightness === 0 ? `<div class="ask" role="status"><b>The lights are off: brightness is 0 %.</b><div class="chips"><button class="primary" data-action="lights-on">Turn the lights on</button></div></div>` : ""}
+<h3>Light</h3>${data.rgb.brightness === 0 ? `<p class="hint">The lights are off, and stay off when you change anything else. <button class="chip" data-action="lights-on">Turn them on</button></p>` : ""}
 ${slider("rgbBrightness", "Global brightness", 0, limit, 1, data.rgb.brightness, "%")}${lightLimitNote(limit, ui)}
 ${select("rgbEffect", "Effect", RGB_EFFECTS, data.rgb.effect ?? "static", data.tachyon ? "disabled" : "")}
 ${options ? `<div class="options">${options}</div>` : ""}`;
@@ -452,7 +452,7 @@ const DIAGNOSTICS = `<details class="diag"><summary>Diagnostics</summary>
 <button data-action="copy-diag">Copy diagnostics</button><textarea readonly rows="10" aria-label="Diagnostics log"></textarea></details>`;
 
 function notRunning(r: RunningNow): string {
-  const what = [r.tachyon === null ? "" : `Tachyon mode ${r.tachyon ? "on" : "off"}`, r.brightness === null ? "" : `the lights at ${r.brightness} %`].filter(Boolean).join(" and ") || "other actuation or Rapid Trigger settings";
+  const what = r.tachyon === null ? "other actuation or Rapid Trigger settings" : `Tachyon mode ${r.tachyon ? "on" : "off"}`;
   return `<div class="ask" role="status"><b>Your keyboard isn't using everything saved in this profile.</b>
 <p>Right now it runs with ${what}.</p>
 <div class="chips"><button class="primary" data-action="use-saved">Use the saved settings</button><button data-action="keep-running">Keep it as it is now</button></div></div>`;

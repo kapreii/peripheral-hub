@@ -106,11 +106,14 @@ try {
   await click('[data-action="light-unlock-ask"]'); await click('[data-action="light-unlock"]'); await set('input[type="range"][data-edit="rgbBrightness"]', 90);
   { const ok = await saved(), r = await runs(); check("the limit can be lifted", ok === true && r.light2 === 230, `${ok} ${JSON.stringify(r)}`); }
   await click('[data-tab="actuation"]'); await click('label.toggle:has([data-edit="tachyon"])'); await saved();
-  await pg.evaluate(() => { __board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]); window.dispatchEvent(new Event("focus")); });
-  await pg.waitForSelector('[data-action="use-saved"]', { timeout: 15000 }).catch(() => {});
-  check("lights the keyboard keeps off are noticed", /lights at 0 %/.test(await pg.$eval(".kb-main .ask", (e) => e.textContent).catch(() => "")));
-  await click('[data-action="use-saved"]');
-  { const ok = await saved(), r = await runs(); check("one button brings the saved lights back", ok === true && r.light2 === 230 && !(await pg.$('[data-action="use-saved"]')), `${ok} ${JSON.stringify(r)}`); }
+  // Lights turned off with the keyboard's own keys are a choice: no complaint, and nothing brings them back but their slider.
+  const dark = () => pg.evaluate(() => { __board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]); window.__n = __board.outputs.length; window.dispatchEvent(new Event("focus")); });
+  const flashed = () => pg.evaluate(() => __board.outputs.slice(window.__n).filter((o) => o.command === 0x16).some((o) => o.body[2] === 8 && o.body[3] !== 0));
+  await dark(); await wait(1500); check("lights that are off are not called a problem", !(await pg.$(".kb-main > .ask")));
+  await click('label.toggle:has([data-edit="tachyon"])'); { const ok = await saved(), r = await runs(); check("turning Tachyon on leaves the lights off, without a flash", ok === true && r.tachyon && r.light2 === 0 && !(await flashed()), `${ok} ${JSON.stringify(r)}`); }
+  await click('label.toggle:has([data-edit="tachyon"])'); { const ok = await saved(), r = await runs(); check("and so does turning it off", ok === true && !r.tachyon && r.light2 === 0 && !(await flashed()), `${ok} ${JSON.stringify(r)}`); }
+  await click('[data-tab="rgb"]'); check("the RGB page says they are off, at 0 %", /lights are off, and stay off/.test(await pg.$eval(".panel", (e) => e.textContent)) && (await pg.$eval('input[type="range"][data-edit="rgbBrightness"]', (e) => e.value)) === "0");
+  await set('input[type="range"][data-edit="rgbBrightness"]', 90); { const ok = await saved(), r = await runs(); check("their slider turns them on", ok === true && r.light2 === 230, `${ok} ${JSON.stringify(r)}`); }
 
   // ---- keyboard settings
   await click('[data-tab="rapid"]'); await set('[data-edit="keyRtEnabled"]', true); await saved();

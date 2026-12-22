@@ -19,6 +19,8 @@ export interface KeyboardReads {
   colors?: number[][] | null;
   global?: GlobalSettings | null;
   running?: RunningNow | null;
+  /** Brightness the keyboard shows right now, 0 to 255: it may have been turned down on the keyboard itself. */
+  light?: number | null;
   /** What the board says about its slots; null or missing when it can't add or delete any. */
   slots?: number | null;
   layers?: (number[][] | null)[] | null;
@@ -51,7 +53,7 @@ export function keyboardData(r: KeyboardReads): KeyboardData {
 
   const rgb = r.rgbCore
     ? {
-      brightness: r.rgbCore.base ? Math.round((r.rgbCore.base.brightness / 255) * 100) : null,
+      brightness: r.light != null ? Math.round((r.light / 255) * 100) : r.rgbCore.base ? Math.round((r.rgbCore.base.brightness / 255) * 100) : null,
       effect: r.rgbCore.layers?.[0]?.kind ?? "static",
       color: r.rgbColor ? rgb565ToHex(r.rgbColor) : null,
     }

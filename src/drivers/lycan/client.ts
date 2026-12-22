@@ -78,15 +78,20 @@ export class LycanClient {
     return { modelId: this.modelId, supported: this.modelId === LYCAN_3955_MID };
   }
 
+  /** Whether the mouse's own memory can be read this way, found out quickly. A receiver answers its handshake even without a mouse. */
+  answers(patienceMs: number): Promise<boolean> {
+    return this.transact(readPacket(ADDR.pollingRate, 2), patienceMs, 1).then(() => true, () => false);
+  }
+
   /** One request/reply exchange; commands are serialised so replies cannot cross. */
-  private transact(packet: Uint8Array): Promise<Uint8Array> {
-    const run = this.queue.then(() => this.exchange(packet));
+  private transact(packet: Uint8Array, timeoutMs = this.timeoutMs, retries = this.retries): Promise<Uint8Array> {
+    const run = this.queue.then(() => this.exchange(packet, timeoutMs, retries));
     this.queue = run.catch(() => undefined);
     return run;
   }
 
-  private async exchange(packet: Uint8Array): Promise<Uint8Array> {
-    for (let attempt = 0; attempt <= this.retries; attempt++) {
+  private async exchange(packet: Uint8Array, timeoutMs: number, retries: number): Promise<Uint8Array> {
+    for (let attempt = 0; attempt <= retries; attempt++) {
       const reply = await new Promise<Uint8Array | null>((resolve) => {
         const finish = (r: Uint8Array | null) => {
           clearTimeout(timer);
@@ -97,7 +102,7 @@ export class LycanClient {
           const data = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
           if (e.reportId === REPORT_ID && data.length === 16 && data[0] === packet[0]) finish(data.slice());
         };
-        const timer = setTimeout(() => finish(null), this.timeoutMs);
+        const timer = setTimeout(() => finish(null), timeoutMs);
         this.device.addEventListener("inputreport", onReport as EventListener);
         this.device.sendReport(REPORT_ID, packet as Uint8Array<ArrayBuffer>).catch(() => finish(null));
       });

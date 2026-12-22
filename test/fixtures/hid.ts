@@ -34,6 +34,15 @@ export function lycanWired(): FakeHid[] {
   ];
 }
 
+/** The 8K receiver every newer G-Wolves mouse shares. */
+export function lycanReceiver(): FakeHid[] {
+  const base = { vendorId: 0x33e4, productId: 0x3854, productName: "G-Wolves 8K Receiver", opened: false };
+  return [
+    { ...base, collections: [collection(0x01, 0x02)] }, // boot mouse
+    { ...base, collections: [collection(0xff02, 0x01, [{ id: 0x08, bytes: 16 }])] }, // config
+  ];
+}
+
 export function genericKeyboard(): FakeHid[] {
   return [{ vendorId: 0x046d, productId: 0xc33f, productName: "Some Keyboard", opened: false, collections: [collection(0x01, 0x06)] }];
 }

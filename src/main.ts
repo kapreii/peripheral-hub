@@ -15,6 +15,7 @@ import type { SavedProfile } from "../electron/profile-library.ts";
 import type { UpdateView } from "../electron/updater.ts";
 import type { Photo, PhotoQuery } from "../electron/photo-service.ts";
 import { LycanClient } from "./drivers/lycan/client.ts";
+import { reachLycan } from "./drivers/lycan/reach.ts";
 import { REPORT_ID as LYCAN_REPORT, type LycanEdit } from "./drivers/lycan/protocol.ts";
 import { wootingStatusView } from "./drivers/wooting.ts";
 import { brightnessRaw, keyboardData } from "./drivers/wooting/keyboard-data.ts";
@@ -46,6 +47,13 @@ let keyboardClient: WootingHidClient | null = null;
 let keyboardHandle: HIDDevice | null = null;
 let mouseClient: LycanClient | null = null;
 let mouseHandle: HIDDevice | null = null;
+/** One client per interface, for good: two on the same one would take each other's replies. */
+const lycans = new WeakMap<HIDDevice, LycanClient>();
+function lycanFor(device: HIDDevice): LycanClient {
+  let client = lycans.get(device);
+  if (!client) { instrumentHid(device, diag, (id) => id === LYCAN_REPORT); lycans.set(device, client = new LycanClient(device)); }
+  return client;
+}
 let latestFirmware: LatestFirmware | null = null;
 const kbUi: KeyboardUi = { ...DEFAULT_KEYBOARD_UI };
 /** The keyboard opens on the tab it was closed on. */
@@ -370,24 +378,24 @@ function sleeps(yes: boolean) { mouseAsleep = yes; listen(window, "pointermove",
 async function refreshMouse(found: Found["mouse"]) {
   sleeps(false);
   if (!found) { model.mouse = null; mouseClient = null; mouseHandle = null; return draw(); }
-  const { identity, handle } = found;
-  const known = mouseHandle === handle && model.mouse?.configurable ? model.mouse : null;
+  const { identity, handle, ways } = found;
+  // Plugging in its cable makes the same mouse show up as another device, so what is known about it stays.
+  const known = model.mouse?.configurable ? model.mouse : null;
   model.mouse = known ?? { name: `${identity.brand} ${identity.model}`, configurable: false, loading: true, error: null, state: null, battery: null };
   const mouse = model.mouse;
   draw();
   if (!handle) mouse.error = "The mouse's settings interface is not available. Unplug the receiver and plug it back in.";
   else {
     try {
-      if (!mouseClient || mouseHandle !== handle) { instrumentHid(handle, diag, (id) => id === LYCAN_REPORT); mouseClient = new LycanClient(handle); }
-      mouseHandle = handle;
-      await mouseClient.open();
+      const reached = await reachLycan(ways, lycanFor);
+      mouseClient = reached.client; mouseHandle = reached.device;
       const id = await mouseClient.identify();
       if (id.supported) {
         mouse.name = "G-Wolves Lycan 8K";
         mouse.state = await mouseClient.readState();
         mouse.battery = await mouseClient.readBattery().catch(() => null);
         mouse.configurable = true; mouse.error = null;
-      } else mouse.error = `This G-Wolves mouse reports model ${id.modelId}. The hub only changes settings on the Lycan 8K-3955 (model 06) for now.`;
+      } else { mouse.configurable = false; mouse.state = null; mouse.error = `This G-Wolves mouse reports model ${id.modelId}. The hub only changes settings on the Lycan 8K-3955 (model 06) for now.`; }
     } catch (e) {
       diag.add("error", `mouse: ${(e as Error).message}`);
       sleeps(true);
@@ -505,8 +513,8 @@ async function writeOther(id: string, value: string, checked: boolean) {
 }
 window.hub?.onDevicesChanged?.(() => {
   refreshSoon();
-  // A mouse that was put on its cable, or taken off it, says so within a few seconds.
-  for (const ms of [1500, 5000]) setTimeout(() => void refreshBattery(true), ms);
+  // A mouse that was put on its cable, or taken off it, needs a few seconds until it answers there and says that it charges.
+  for (const ms of [1500, 5000]) setTimeout(() => { if (mouseAsleep) wakeMouse(true); else void refreshBattery(true); }, ms);
 });
 
 let pending: ReturnType<typeof setTimeout> | null = null;
@@ -516,8 +524,8 @@ function refreshSoon() {
 }
 
 let wokeAt = 0;
-function wakeMouse() {
-  if (!mouseAsleep || mouseQueue.busy || Date.now() - wokeAt < 3000) return;
+function wakeMouse(now: unknown = false) {
+  if (!mouseAsleep || mouseQueue.busy || (now !== true && Date.now() - wokeAt < 3000)) return;
   wokeAt = Date.now();
   void mouseQueue.add("refresh", () => refreshMouse(lastFound.mouse));
 }
@@ -992,7 +1000,7 @@ function diagnosticsText() {
   return diag.toText([
     `Peripheral Hub ${pkg.version}`,
     `Keyboard: ${kb?.name ?? "none"}, firmware ${kb?.status?.firmwareVersion ?? "?"}, active profile slot ${kb?.data?.activeProfile ?? "?"} (0-based)`,
-    `Mouse: ${model.mouse?.name ?? "none"}`,
+    `Mouse: ${model.mouse?.name ?? "none"}${mouseHandle ? `, through ${mouseHandle.productId === 0x3854 ? "its receiver" : "its cable"}` : ""}${(lastFound.mouse?.ways.length ?? 0) > 1 ? " (both are plugged in)" : ""}`,
   ]);
 }
 root.addEventListener("toggle", (e) => {
@@ -1153,6 +1161,7 @@ setInterval(followProfile, 1500);
 let batteryAt = Date.now();
 async function refreshBattery(now = false) {
   if (document.hidden || (!now && Date.now() - batteryAt < (model.mouse?.battery?.charging ? 20_000 : 55_000)) || !mouseClient || !model.mouse?.configurable) return;
+  if (mouseQueue.busy) return; // a refresh reads it too, and would have to wait for a mouse that doesn't answer
   batteryAt = Date.now();
   const battery = await mouseClient.readBattery().catch(() => null);
   if (battery && JSON.stringify(battery) !== JSON.stringify(model.mouse.battery)) {

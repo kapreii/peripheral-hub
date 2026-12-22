@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { detect } from "../src/core/detect.ts";
-import { asHid, genericKeyboard, lycanWired, wooting60hePlus } from "./fixtures/hid.ts";
+import { asHid, genericKeyboard, lycanReceiver, lycanWired, wooting60hePlus } from "./fixtures/hid.ts";
 
 describe("detect", () => {
   test("nothing granted means empty slots", () => {
@@ -21,6 +21,15 @@ describe("detect", () => {
     expect(mouse?.identity.model).toBe("Lycan");
     expect(mouse?.configurable).toBe(true);
     expect(mouse?.handle).toBe(hids[1]); // the 0xff02 report-8 collection
+  });
+
+  test("a Lycan that is charging is there twice: the cable comes first, the receiver stays in reach", () => {
+    for (const plugged of [[...lycanWired(), ...lycanReceiver()], [...lycanReceiver(), ...lycanWired()]]) {
+      const { mouse } = detect(asHid(plugged));
+      expect(mouse?.identity.model).toBe("Lycan");
+      expect(mouse?.ways.map((d) => d.productId)).toEqual([0x4718, 0x3854]);
+      expect(mouse?.handle).toBe(mouse?.ways[0]);
+    }
   });
 
   test("both devices together fill both slots", () => {

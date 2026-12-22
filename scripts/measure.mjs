@@ -22,3 +22,4 @@ await click('[data-action="settings"]'); await wait(1000);
 const got = await p.evaluate(() => { const v = (n) => document.querySelector(`[data-edit="${n}"]`); return { theme: document.documentElement.dataset.theme, pressed: document.querySelector('[data-theme][aria-pressed="true"]')?.dataset.theme, desk: v("deskColor").value, photos: v("photos").checked, closeToTray: v("closeToTray").checked, openAtLogin: v("openAtLogin").checked }; });
 said(got.pressed === "infected" && got.desk === "#aa3355" && !got.photos && got.closeToTray && got.openAtLogin, "everything chosen in 0.10.1 is still there", JSON.stringify(got));
 await click('[data-theme="mocha"]'); await wait(500); const file = JSON.parse(readFileSync(join(process.env.APPDATA, "peripheral-hub", "settings.json"), "utf8")); said(file.look?.mat === "mocha" && file.look?.desk === "#aa3355", "and is kept in the new file from then on", JSON.stringify(file).slice(0, 400));
+process.exit();

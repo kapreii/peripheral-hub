@@ -25,7 +25,7 @@ const firmware = createFirmwareService(async (url) => {
 
 /** Asks a maker's website for a page or a picture: no cookies, 15 seconds at most. */
 async function fetchPublic(url: string) {
-  const res = await net.fetch(url, { credentials: "omit", signal: AbortSignal.timeout(15_000), headers: { "user-agent": `peripheral-hub/${app.getVersion()} (device photo)` } });
+  const res = await net.fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(15_000), headers: { "user-agent": `peripheral-hub/${app.getVersion()} (device photo)` } });
   if (!res.ok) throw new Error(`${res.status}`);
   if (Number(res.headers.get("content-length") ?? 0) > 20_000_000) throw new Error("too large");
   return { url: res.url || url, bytes: new Uint8Array(await res.arrayBuffer()) };
@@ -186,6 +186,11 @@ function createWindow() {
   updateTray();
 }
 
+// Pages and photos are kept by the hub itself, so Chromium may keep next to nothing.
+app.commandLine.appendSwitch("disk-cache-size", "1000000");
+// The hub goes online a few times a month, which is not worth a process of its own for.
+app.commandLine.appendSwitch("enable-features", "NetworkServiceInProcess2");
+
 app.setAppUserModelId(APP_ID);
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -236,6 +241,9 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("update:install", async (e) => {
       try { await updates.install((percent) => { if (!e.sender.isDestroyed()) e.sender.send("update:progress", percent); }); return null; } catch (err) { return (err as Error).message; }
     });
+
+    // Room on the disk: the last update's download goes, and Chromium's own cache, which the hub has no use for.
+    setTimeout(() => { void updates.tidy(); void ses.clearCache().catch(() => {}); }, 8000);
 
     if (startsHidden(process.argv, settings)) updateTray(); else createWindow();
   });

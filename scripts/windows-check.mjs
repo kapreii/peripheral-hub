@@ -22,14 +22,17 @@ execFileSync(setup, ["/S"], { timeout: 180_000 });
 check("installs without questions into the user's own folder", await until(() => existsSync(exe)), dir);
 const info = JSON.parse(ps(`(Get-Item '${exe}').VersionInfo | Select-Object FileDescription, ProductName, ProductVersion, CompanyName | ConvertTo-Json`));
 check("Windows calls it Peripheral Hub", info.FileDescription === "Peripheral Hub" && info.ProductName === "Peripheral Hub" && info.ProductVersion.startsWith(version), JSON.stringify(info));
+const room = () => Number(ps(`Add-Type -Name F -Namespace W -MemberDefinition '[DllImport("kernel32.dll",CharSet=CharSet.Unicode)] public static extern uint GetCompressedFileSizeW(string n, out uint h);'; $s=0; Get-ChildItem -LiteralPath '${dir}' -Recurse -File | ForEach-Object { $h=0; $s += [W.F]::GetCompressedFileSizeW($_.FullName,[ref]$h) }; [math]::Round($s/1e6)`));
+const mb = room(); check("takes less than 180 MB on the disk", mb > 50 && mb < 180, `${mb} MB`);
 check("a shortcut in the start menu", existsSync(join(process.env.APPDATA, "Microsoft/Windows/Start Menu/Programs/Peripheral Hub.lnk")));
 
 start(); let p = await page();
 if (!p) { check("opens its window", false, `${running()} processes`); process.exit(1); }
 const errors = []; p.on("pageerror", (e) => errors.push(e.message));
-check("opens its window", (await p.$eval("h1", (e) => e.textContent)) === "Peripheral Hub");
+check("opens its window", (await p.$eval(".brand", (e) => e.textContent)) === "Peripheral Hub");
 await wait(3000);
 check("asks Windows for its devices", Array.isArray(await p.evaluate(() => window.hub.listDevices())), JSON.stringify(await p.evaluate(() => window.hub.listDevices().then((d) => d.length))));
+const parts = running(); check("runs as 3 processes, not 4", parts === 3, `${parts}`);
 const use = ps(`$p = Get-Process -Name 'Peripheral Hub'; '{0} processes, {1:N0} MB' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`); console.log("NOTE", use);
 const cpu = () => Number(ps(`(Get-Process -Name 'Peripheral Hub' | Measure-Object CPU -Sum).Sum`).replace(",", ".")); const c0 = cpu(); await wait(8000); console.log("NOTE processor while idle:", (((cpu() - c0) / 8) * 100).toFixed(1), "% of one core");
 await p.screenshot({ path: "windows.png" }).catch(() => {});
@@ -46,13 +49,26 @@ const gone = () => until(async () => { const l = await (await fetch(`http://127.
 await p.evaluate(() => window.close()); check("closed: the page is gone, the hub stays in the tray", (await gone()) && running() > 0, `${running()} processes, ${ps(`'{0:N0} MB' -f ((Get-Process -Name 'Peripheral Hub' | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`)}`);
 start(); p = await page(); check("starting it again brings the window back", !!p);
 
+// Everything chosen has to survive the worst moment: the program is killed right after a change.
+const look = () => p.evaluate(() => { const h = document.documentElement, v = (n) => h.style.getPropertyValue(n); return [h.dataset.theme, v("--accent"), v("--glow-color"), v("--text-size"), h.hasAttribute("data-bold")].join(" "); });
+const pick = async () => { await p.click('[data-action="settings"]'); await p.waitForSelector('[data-theme="custom"]'); return p.evaluate(() => { const set = (s, v) => { const e = document.querySelector(s); if (e.type === "checkbox") e.checked = v; else e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); };
+  document.querySelector('[data-theme="custom"]').click(); set('[data-edit="customAccent"]', "#33ddaa"); set('[data-edit="glowColor"]', "#ff8800"); set('input[type="range"][data-edit="textSize"]', "120"); set('[data-edit="bold"]', true); }); };
+await pick(); await wait(400); const chosen = await look();
+ps(`Get-Process -Name 'Peripheral Hub' | Stop-Process -Force`); await wait(1500); start(); p = await page(); await wait(500);
+check("settings survive the program being killed", (await look()) === chosen && chosen.startsWith("custom #"), `${chosen} -> ${await look()}`);
+const saves = JSON.stringify(await p.evaluate(() => window.hub.profiles.save({ kind: "x", name: "Main", blocks: {} }).then((l) => l.map((e) => e.name))));
+
 // The installer runs over the open hub, the way the hub starts it for an update.
 const before = ps(`(Get-Process -Name 'Peripheral Hub' | Sort-Object StartTime | Select-Object -First 1).Id`);
 execFileSync(setup, ["--updated", "/S", "--force-run"], { timeout: 180_000 });
 const after = await until(() => { const id = running() > 0 && ps(`(Get-Process -Name 'Peripheral Hub' | Sort-Object StartTime | Select-Object -First 1).Id`); return id && id !== before ? id : false; }, 60_000);
 check("an update closes the open hub and opens the new one", !!after, `${before} -> ${after}`);
+ps(`Get-Process -Name 'Peripheral Hub' | Stop-Process -Force`); await wait(1500); start(); p = await page(); await wait(500); // the one the installer opened can't be looked into
+check("an update keeps theme, glow, text size and saved profiles", (await look()) === chosen && JSON.stringify(await p.evaluate(() => window.hub.profiles.list().then((l) => l.map((e) => e.name)))) === saves, `${await look()} ${saves}`);
+const left = join(process.env.LOCALAPPDATA, "peripheral-hub-updater"); check("the installer leaves no copy of itself behind", !existsSync(join(left, "installer.exe")));
+const mb2 = room(); check("an update is just as small", mb2 > 50 && mb2 < 180, `${mb2} MB`);
 check("an update keeps Start with Windows and the settings", startEntry() !== "" && readFileSync(join(process.env.APPDATA, "peripheral-hub", "settings.json"), "utf8").includes('"closeToTray": true'));
-ps(`Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue | Stop-Process -Force`); await wait(1500);
+ps(`Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue | Stop-Process -Force; exit 0`); await wait(1500);
 
 // Without the tray setting the X ends it.
 start(); p = await page(); await p.click('[data-action="settings"]'); await p.waitForSelector('[data-edit="closeToTray"]'); await flip("closeToTray");

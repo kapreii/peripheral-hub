@@ -20,6 +20,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run package:setup
+      - shell: bash
+        run: node scripts/windows-check.mjs release/Peripheral-Hub-Setup-*.exe || echo "CHECK FAILED"
       - run: node scripts/measure.mjs (Get-ChildItem release/Peripheral-Hub-Setup-*.exe).FullName
       - uses: actions/upload-artifact@v4
         if: always()

@@ -53,7 +53,7 @@ export function keyboardData(r: KeyboardReads): KeyboardData {
 
   const rgb = r.rgbCore
     ? {
-      brightness: r.light != null ? Math.round((r.light / 255) * 100) : r.rgbCore.base ? Math.round((r.rgbCore.base.brightness / 255) * 100) : null,
+      brightness: r.light != null ? lightPercent(r.light) : r.rgbCore.base ? lightPercent(r.rgbCore.base.brightness) : null,
       effect: r.rgbCore.layers?.[0]?.kind ?? "static",
       color: r.rgbColor ? rgb565ToHex(r.rgbColor) : null,
     }
@@ -94,6 +94,7 @@ export function keyboardData(r: KeyboardReads): KeyboardData {
  */
 export const tachyonMode = (field: (n: number) => number | null | undefined) => (field(5) === 1 ? field(9) ?? 1 : 0);
 
+export const lightPercent = (raw: number): number => Math.round((raw / 255) * 100);
 export function brightnessRaw(percent: number): number {
   return Math.round((Math.min(100, Math.max(0, percent)) / 100) * 255);
 }

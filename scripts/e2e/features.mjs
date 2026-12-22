@@ -123,6 +123,9 @@ try {
   await click('label.toggle:has([data-edit="tachyon"])'); { const ok = await saved(), r = await runs(); check("and so does turning it off", ok === true && !r.tachyon && r.light2 === 0 && !(await flashed()), `${ok} ${JSON.stringify(r)}`); }
   await click('[data-tab="rgb"]'); check("the RGB page says they are off, at 0 %", /lights are off, and stay off/.test(await pg.$eval(".panel", (e) => e.textContent)) && (await pg.$eval('input[type="range"][data-edit="rgbBrightness"]', (e) => e.value)) === "0");
   await set('input[type="range"][data-edit="rgbBrightness"]', 90); { const ok = await saved(), r = await runs(); check("their slider turns them on", ok === true && r.light2 === 230, `${ok} ${JSON.stringify(r)}`); }
+  await pg.evaluate(() => { __board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]); }); // the keyboard's own keys, with the hub in front
+  const follows = await pg.waitForFunction(() => /lights are off, and stay off/.test(document.querySelector(".panel").textContent) && document.querySelector('input[type="range"][data-edit="rgbBrightness"]').value === "0", { timeout: 4000 }).then(() => true, () => false);
+  check("turned off on the keyboard itself, the page follows by itself", follows); await set('input[type="range"][data-edit="rgbBrightness"]', 90); await saved();
 
   // ---- keyboard settings
   await click('[data-tab="rapid"]'); await set('[data-edit="keyRtEnabled"]', true); await saved();

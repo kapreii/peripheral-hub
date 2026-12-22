@@ -24,7 +24,7 @@ import { createPadScreen } from "./gear/pad-screen.ts";
 import { createSoundScreen, type FiltersBridge, type SoundBridge } from "./gear/sound-screen.ts";
 import { REPORT_ID as LYCAN_REPORT, type LycanEdit } from "./drivers/lycan/protocol.ts";
 import { wootingStatusView } from "./drivers/wooting.ts";
-import { brightnessRaw, keyboardData } from "./drivers/wooting/keyboard-data.ts";
+import { brightnessRaw, keyboardData, lightPercent } from "./drivers/wooting/keyboard-data.ts";
 import { RemapService } from "./drivers/wooting/remap.ts";
 import { hubIo, keymapTransport } from "./drivers/wooting/transport.ts";
 import { CMD, importProfile, validBackup, WootingOps, type GlobalSettings, type ProfileBackup } from "./drivers/wooting/ops.ts";
@@ -1210,20 +1210,27 @@ window.addEventListener("focus", () => {
   if (model.mouse?.configurable && !mouseQueue.busy) void mouseQueue.add("refresh", () => refreshMouse(lastFound.mouse));
 });
 
-// The profile keys on the keyboard itself: while the keyboard is on screen, the hub follows them.
-async function followProfile() {
-  if (document.hidden || model.view !== "keyboard" || !model.keyboard?.data || (model.keyboard.status?.profileCount ?? 0) < 2 || keyboardQueue.busy || !keyboardOps) return;
+// The profile and brightness keys on the keyboard itself: while the keyboard is on screen, the hub follows them.
+async function followKeyboard() {
+  if (document.hidden || model.view !== "keyboard" || !model.keyboard?.data || keyboardQueue.busy || !keyboardOps) return;
   const shown = keyboardOps.profile;
   await keyboardQueue.add("follow", async () => {
-    const now = await diag.quietly(() => keyboardOps!.activeProfile()).catch(() => null);
-    if (now === null || now === shown || keyboardQueue.waiting > 0) return;
+    const more = (model.keyboard?.status?.profileCount ?? 0) > 1;
+    const now = more ? await diag.quietly(() => keyboardOps!.activeProfile()).catch(() => null) : shown;
+    if (now === shown) {
+      const light = await diag.quietly(() => keyboardOps!.runningLight()).catch(() => null), rgb = model.keyboard?.data?.rgb;
+      if (light === null || !rgb || rgb.brightness === lightPercent(light) || keyboardQueue.waiting > 0) return;
+      rgb.brightness = lightPercent(light);
+      return draw();
+    }
+    if (now === null || keyboardQueue.waiting > 0) return;
     await reloadKeyboard();
     kbUi.newProfile = false;
     note(`The keyboard is on "${activeName()}" now.`, 4000);
     draw();
   }).catch(() => {});
 }
-setInterval(followProfile, 1500);
+setInterval(followKeyboard, 1500);
 
 // The battery level, live: read every 10 seconds while someone can see it. On its battery, a mouse that nobody moves is
 // left alone, so that asking never keeps it awake; on its cable it is always asked.

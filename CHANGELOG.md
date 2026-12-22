@@ -8,7 +8,7 @@
 - Decks work while the hub is in the tray. They are left alone until you switch them on, because Elgato's program and the hub can't both use one
 - Fixed: the bar on the left jumped to its end when the page redrew itself while it was sliding, for example right after the start
 - Fixed: cards on the home screen moved down by themselves while the devices were being read at the start, so a click could miss them
-- Fixed: saving anything on a Wooting keyboard could switch its lights back on when they had been turned off or down on the keyboard itself. The light now stays the way it is unless you move its slider, and lights that are off are no longer reported as a problem
+- Fixed: saving anything on a Wooting keyboard could switch its lights back on when they had been turned off or down on the keyboard itself. The light now stays the way it is unless you move its slider, lights that are off are no longer reported as a problem, and the brightness on the screen follows the keyboard's own keys
 - Fixed: pressing Tab after typing in a field could lose your place on the settings, sound and camera screens
 
 ## 0.12.0 (2026-12-22)

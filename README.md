@@ -24,7 +24,7 @@ You need Windows 10 or 11 (64-bit).
 
 Later versions come through **Settings > Check for updates**. If you would rather not install anything, the zip in the same release runs from any folder.
 
-Close Wootility, mouse.xyz and similar pages while you use the hub. Two programs talking to one device at the same time can interfere. Those pages read a device once, when they connect, so press their Refresh button or reconnect to see what the hub changed.
+Close Wootility, mouse.xyz and similar pages while you use the hub. Two programs talking to one device at the same time can interfere. mouse.xyz reads the mouse once, when it connects, so press its Refresh button to see what the hub changed. Wootility remembers your profiles in the browser and reads the keyboard again only when the keyboard's save counter has moved; since 0.10.1 the hub moves it with every change, so open or refresh Wootility to see them.
 
 ## Which devices work
 
@@ -52,12 +52,13 @@ Laid out like Wootility: tabs on the left, a picture of your keyboard on top (it
 - **Selecting keys:** click a key, or press and drag across several. Starting a drag on a selected key removes keys instead.
 - **Live travel:** the Actuation and Rapid Trigger tabs show a switch cut open that follows the key you are pressing, its depth in mm, and a trace of the last four seconds. A key turns amber when the keyboard itself says it has actuated.
 - **Quick selections:** WASD, letters, numbers, modifiers.
-- **Actuation Point:** each key shows its actuation point. Select keys and drag the slider (0.1 to 4.0 mm), use a preset, or set the default for every key. **Tachyon mode** is here too (the keyboard turns RGB effects off while it is on).
+- **Actuation Point:** each key shows its actuation point. Select keys and drag the slider (0.1 to 4.0 mm), use a preset, or set the default for every key. **Tachyon mode** is here too. As in Wootility, it lowers the light to 70 % and the keyboard keeps RGB effects off while it is on.
 - **Rapid Trigger:** per key, on or off, sensitivity, a separate sensitivity for letting go, and continuous mode, plus the profile default. Moving the sensitivity also turns Rapid Trigger on for those keys.
 - **Remap:** main layer and Fn layers 1 to 3. Drag a key from the list onto the keyboard, or click one in the list and then click the key. Changed keys are outlined. **Right-click a key** to put back its original key. Includes "Disable key" and "Restore main layer to default" (asks first). The hub won't let you remove your last Fn key while an Fn layer still has keys on it.
 - **Advanced Keys:** Rappy Snappy, Snappy Tappy (SOCD, with all 5 priority modes), Dynamic Keystroke (4 bindings × 4 press points), Mod Tap (with hold time) and Toggle Key. How often their actions are sent can be slowed down for games that miss short presses. Active ones are listed with a Remove button and marked on the keyboard picture.
-- **RGB Settings:** paint selected keys or the whole keyboard, brightness, and 16 effects with their own options (speed, direction, theme and so on).
-- **Profiles:** switch, rename, copy to another slot, save to a backup file and restore from one. The timers for dimming the lights, the debounce filter and Num Lock are here too. If you switch on the keyboard itself, the hub notices before writing and shows the new profile.
+- **RGB Settings:** paint selected keys or the whole keyboard, brightness, and 16 effects with their own options (speed, direction, theme and so on). During Tachyon the brightness stops at 70 %, which you can lift after a warning.
+- **Profiles:** add up to four (a copy of the current one or a clean start), switch, rename, copy to another one, delete, save to a backup file and restore from one. Adding and deleting needs keyboard firmware 2.10 or newer. The timers for dimming the lights, the debounce filter and Num Lock are here too. If you switch profile on the keyboard itself, the hub follows.
+- **Saved and running:** the keyboard holds a saved profile and a copy it runs. The hub loads what it saved right away, and says so when the keyboard is doing something else, with one button to put it right.
 - **Firmware check:** compares your firmware with the newest one named in Wooting's public release notes. Install updates with Wootility.
 
 ### G-Wolves Lycan 8K (3955)
@@ -89,7 +90,7 @@ Your keyboard and mouse lie on the desk under their own name, whatever the brand
 
 ## What works on real hardware
 
-- **Partly tested on real hardware.** On a real 60HE (ARM, firmware 2.14.2) and a Lycan 8K, reading all settings, live key travel and saving lift-off, angle and switches on the mouse are confirmed. Everything else was run end to end against simulated devices that are deliberately awkward: writes show up late, replies go missing, the cable is pulled mid-save, the mouse sleeps. Try one small change first.
+- **Partly tested on real hardware.** On a real 60HE (ARM, firmware 2.14.2) and a Lycan 8K, reading all settings, live key travel, saving Rapid Trigger and key colors, and saving lift-off, angle and switches on the mouse are confirmed. Saving lights the way Wootility does, Tachyon's light limit and adding or deleting profiles (0.10.1) follow Wootility's own code and were not yet confirmed on a real keyboard. Everything else was run end to end against simulated devices that are deliberately awkward: writes show up late, replies go missing, the cable is pulled mid-save, the mouse sleeps. Try one small change first.
 - **Gamepad** is shown but can't be changed. On Wooting boards it uses a separate profile system, and switching it on resets the keyboard. The open driver this hub uses calls those writes unsafe, so the tab explains this and points you to Wootility.
 - **Live travel** reads the same data stream as Wooting's own analog SDK. If your keyboard doesn't offer it, keys only show as up or down and the hub says so.
 - **Photos** exist for Wooting, G-Wolves, Keychron, LAMZU, Pulsar, Glorious, WLMouse and Razer, when the maker still lists the model. Otherwise the hub draws the device. Photos belong to their makers and are not part of this program.

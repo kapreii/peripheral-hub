@@ -4,7 +4,7 @@ import {
 } from "@openmouse/keyboard-protocol/wooting";
 import { FakeWooting } from "./fixtures/fake-wooting.ts";
 import { importProfile, WootingOps } from "../src/drivers/wooting/ops.ts";
-import { getBytes, getVarint } from "../src/drivers/wooting/proto.ts";
+import { getBytes, getVarint, setBytes } from "../src/drivers/wooting/proto.ts";
 import { encodeWootingRgbColors, decodeWootingRgbColors } from "@openmouse/keyboard-protocol/wooting";
 
 const A = 0x61, D = 0x63;
@@ -123,46 +123,169 @@ describe("profile base and Tachyon", () => {
 // RgbProfileCore: field 1 base { 1 brightness }, field 4 effectsV2. Field 2 here stands for a field the hub doesn't know.
 const core = Uint8Array.from([0x0a, 0x03, 0x08, 0xff, 0x01, 0x12, 0x01, 0x05, 0x22, 0x00]);
 
+const page = (c: number, rows = 3) => encodeWootingRgbColors(Array.from({ length: rows }, () => Array(21).fill(c)));
+/** A board with lights on `profile`, as the 60HE stores them. */
+function lit(profile = 0, brightness = 255) {
+  const board = new FakeWooting();
+  board.active = profile;
+  board.set(0x32, profile, [0x0a, 0x03, 0x08, 0x80 | (brightness & 0x7f), brightness >> 7, 0x12, 0x01, 0x05, 0x22, 0x00]);
+  board.set(0x23, profile, page(9)); board.set(0x24, profile, page(9));
+  board.set(0x27, profile, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x00));
+  board.set(0x37, profile, [0x0a, 0x01, 0x41]);
+  return board;
+}
+const brightnessOf = (body: Uint8Array | null) => getVarint(getBytes(body!, 1)!, 1);
+
 describe("RGB", () => {
   test("brightness patches only the brightness byte, keeps other fields, then saves to the active profile", async () => {
-    const board = new FakeWooting();
-    board.active = 1; board.lag = 2;
-    board.set(0x32, 1, core);
+    const board = lit(1);
+    board.lag = 2;
     await new WootingOps(board, 1).setRgbBrightness(64);
     const body = board.get(0x32, 1)!;
-    expect(getVarint(getBytes(body, 1)!, 1)).toBe(64);
+    expect(brightnessOf(body)).toBe(64);
     expect([...getBytes(body, 2)!]).toEqual([0x05]);
-    expect(board.outputs[0]).toMatchObject({ command: 0x16, profile: 1 });
     expect(board.saves).toEqual([{ command: 0x08, profile: 1 }]);
   });
+  test("goes out like Wootility's own save: lights and both color pages to the running copy, then the save command", async () => {
+    const board = lit(1);
+    await new WootingOps(board, 1).setRgbBrightness(64);
+    expect(board.outputs.map((o) => [o.command, o.profile, o.save])).toEqual([[0x16, 0, false], [0x0e, 0, false], [0x0f, 0, false]]);
+  });
+  test("lights the keyboard runs but never saved don't slip into the profile with the next change", async () => {
+    const board = lit(0, 255);
+    board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]); // running at 0 % while the profile holds 100 %, as on the real 60HE
+    await new WootingOps(board, 0).setRgbColor(0xf800);
+    expect(brightnessOf(board.get(0x32, 0))).toBe(255);
+  });
+  test("a board that only stores lights written with the save flag still takes the change", async () => {
+    const board = lit(2);
+    board.ignoreRgbSave = true;
+    await new WootingOps(board, 2).setRgbBrightness(64);
+    expect(brightnessOf(board.get(0x32, 2))).toBe(64);
+  });
   test("an effect change replaces field 4 only", async () => {
-    const board = new FakeWooting();
-    board.set(0x32, 0, core);
+    const board = lit();
     await new WootingOps(board, 0).setRgbEffect("wave");
     const body = board.get(0x32, 0)!;
     expect(getBytes(body, 4)!.length).toBeGreaterThan(0);
-    expect(getVarint(getBytes(body, 1)!, 1)).toBe(255);
+    expect(brightnessOf(body)).toBe(255);
+  });
+  test("an effect the board packs without its zeros is still the same effect", async () => {
+    const board = lit(), ops = new WootingOps(board, 0);
+    // Wave: color 0, speed 16, direction 0, stored as just the speed.
+    board.repack = (read, body) => read === 0x32 ? setBytes(body, 4, Uint8Array.from([0x0a, 4, 0x0a, 2, 0x10, 16])) : body;
+    await ops.setRgbEffect("wave", { color: 0, speed: 16, direction: 0 });
+    expect(await ops.readRgbLayer()).toMatchObject({ kind: "wave", speed: 16, direction: 0 });
+  });
+  test("Static is an empty effect list, the way the 60HE holds it", async () => {
+    const board = lit(), ops = new WootingOps(board, 0);
+    await ops.setRgbEffect("wave");
+    await ops.setRgbEffect("static");
+    expect([...getBytes(board.get(0x32, 0)!, 4)!]).toEqual([]);
+    expect(await ops.readRgbLayer()).toBeNull();
   });
   test("an RGB write the board never shows is reported", async () => {
-    const board = new FakeWooting();
-    board.set(0x32, 0, core);
+    const board = lit();
     board.ignoreWrites = true;
     await expect(new WootingOps(board, 0).setRgbBrightness(10)).rejects.toThrow(/did not take/i);
-    expect(board.saves).toEqual([]);
+  });
+});
+
+describe("the keyboard runs what was saved", () => {
+  const tachyonOf = (body: Uint8Array | null) => getVarint(getBytes(body!, 1)!, 5);
+  test("a change is loaded into the running copy after it is saved", async () => {
+    const board = lit(1), ops = new WootingOps(board, 1);
+    board.lag = 2;
+    expect(await ops.commit(() => ops.setBase({ tachyon: true }))).toMatchObject({ running: true });
+    expect([tachyonOf(board.get(0x27, 1)), tachyonOf(board.running(0x27))]).toEqual([1, 1]);
+    expect(board.reloads).toEqual([1]);
+    await ops.commit(() => ops.setRgbBrightness(64));
+    expect(brightnessOf(board.running(0x32))).toBe(64);
+  });
+  test("a keyboard that keeps running its old settings is reported", async () => {
+    const board = lit(), ops = new WootingOps(board, 0);
+    board.ignoreReload = true;
+    expect(await ops.commit(() => ops.setBase({ tachyon: true }))).toMatchObject({ running: false });
+  });
+  test("a failed change leaves the keyboard running its saved profile", async () => {
+    const board = lit(), ops = new WootingOps(board, 0);
+    board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]);
+    await expect(ops.commit(async () => { throw new Error("no"); })).rejects.toThrow("no");
+    expect(brightnessOf(board.running(0x32))).toBe(255);
+  });
+  test("settings the keyboard runs differently are found, and only then", async () => {
+    const board = lit(), ops = new WootingOps(board, 0);
+    expect(await ops.runningDiffers()).toBeNull();
+    board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]);
+    expect(await ops.runningDiffers()).toEqual({ tachyon: false, brightness: 0 });
+    board.run(0x32, board.get(0x32, 0)!);
+    board.run(0x27, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x01));
+    expect(await ops.runningDiffers()).toEqual({ tachyon: true, brightness: 100 });
+  });
+  test("copying a profile to another slot loads the active one again", async () => {
+    const board = lit(0), ops = new WootingOps(board, 0);
+    for (const c of [0x32, 0x23, 0x24]) board.set(c, 2, board.get(c, 0)!);
+    await ops.commit(() => ops.forProfile(2).setRgbBrightness(64));
+    expect([brightnessOf(board.get(0x32, 0)), brightnessOf(board.get(0x32, 2)), brightnessOf(board.running(0x32))]).toEqual([255, 64, 255]);
+    expect(board.reloads).toEqual([0]);
+  });
+});
+
+describe("Wootility's save counter", () => {
+  test("moves with every change, so Wootility reads the keyboard again instead of showing what it remembers", async () => {
+    const board = lit(1), ops = new WootingOps(board, 1);
+    await ops.commit(() => ops.setBase({ tachyon: true }));
+    expect(board.counters[1]).toBe(98);
+    expect([...board.get(0x37, 1)!]).toEqual([0x0a, 0x01, 0x41]); // the name itself is written back unchanged
+  });
+  test("is left alone when the change already moved it", async () => {
+    const board = lit(0), ops = new WootingOps(board, 0);
+    await ops.commit(() => ops.rename("Ranked"));
+    expect(board.counters[0]).toBe(98);
+  });
+});
+
+describe("Tachyon and the lights, as in Wootility", () => {
+  test("turning it on lowers the light to the 70 % limit", async () => {
+    const board = lit(0, 255), ops = new WootingOps(board, 0);
+    await ops.commit(() => ops.setTachyon(true));
+    expect([brightnessOf(board.running(0x32)), brightnessOf(board.get(0x32, 0))]).toEqual([179, 179]);
+    expect(getVarint(getBytes(board.running(0x27)!, 1)!, 5)).toBe(1);
+  });
+  test("a light already below the limit stays, and turning Tachyon off doesn't touch it", async () => {
+    const board = lit(0, 100), ops = new WootingOps(board, 0);
+    await ops.setTachyon(true); await ops.setTachyon(false);
+    expect(brightnessOf(board.get(0x32, 0))).toBe(100);
+    expect(board.outputs.filter((o) => o.command === 0x16)).toEqual([]);
+  });
+  test("firmware before 2.10 can't keep effects during Tachyon, so they are taken out as Wootility does", async () => {
+    const board = lit(0, 100), ops = new WootingOps(board, 0);
+    await ops.setRgbEffect("wave");
+    await ops.setTachyon(true, true);
+    expect(await ops.readRgbLayer()).toMatchObject({ kind: "wave" });
+    await ops.setTachyon(true, false);
+    expect(await ops.readRgbLayer()).toBeNull();
+  });
+  test("loading a profile that has Tachyon on, but isn't running it, keeps to the limit too", async () => {
+    const board = lit(0, 255), ops = new WootingOps(board, 0);
+    board.set(0x27, 0, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x01));
+    board.run(0x27, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x00));
+    await ops.commit(() => ops.useSaved());
+    expect(brightnessOf(board.running(0x32))).toBe(179);
+    expect(getVarint(getBytes(board.running(0x27)!, 1)!, 5)).toBe(1);
   });
 });
 
 describe("RGB colour for every key", () => {
   test("fills both colour pages of the active profile, confirms them, then saves", async () => {
-    const board = new FakeWooting();
-    board.active = 2; board.lag = 1;
+    const board = lit(2);
+    board.lag = 1;
     board.set(0x23, 2, encodeWootingRgbColors([[0, 0, 0], [0, 0]]));
     board.set(0x24, 2, encodeWootingRgbColors([[0, 0]]));
     await new WootingOps(board, 2).setRgbColor(0xf800);
     const page = (cmd: number) => decodeWootingRgbColors(Uint8Array.from([0xd1, 0xda, cmd, 0x88, board.get(cmd, 2)!.length, 0, ...board.get(cmd, 2)!]), { multiReport: true })!.rows;
     expect(page(0x23)).toEqual([[0xf800, 0xf800, 0xf800], [0xf800, 0xf800]]);
     expect(page(0x24)).toEqual([[0xf800, 0xf800]]);
-    expect(board.outputs.map((o) => [o.command, o.profile])).toEqual([[0x0e, 2], [0x0f, 2]]);
     expect(board.saves).toEqual([{ command: 0x08, profile: 2 }]);
   });
   test("reads the colour most keys use, ignoring unlit positions", async () => {
@@ -235,19 +358,13 @@ describe("profile name", () => {
 describe("per-key colors", () => {
   test("only the chosen keys change, on the page that holds their row", async () => {
     const board = new FakeWooting();
+    board.set(0x32, 0, core);
     board.set(0x23, 0, encodeWootingRgbColors([Array(21).fill(1), Array(21).fill(1), Array(21).fill(1)]));
     board.set(0x24, 0, encodeWootingRgbColors([Array(21).fill(1), Array(21).fill(1), Array(21).fill(1)]));
     const ops = new WootingOps(board, 0);
     await ops.setKeyColors({ 0x20: 0xf800, 0x61: 0x07e0 }); // Esc (row 1), A (row 3)
     const rows = await ops.readColors();
     expect([rows[1][0], rows[1][1], rows[3][1], rows[3][2]]).toEqual([0xf800, 1, 0x07e0, 1]);
-  });
-  test("a page without changes is not written", async () => {
-    const board = new FakeWooting();
-    board.set(0x23, 0, encodeWootingRgbColors([Array(21).fill(1), Array(21).fill(1), Array(21).fill(1)]));
-    board.set(0x24, 0, encodeWootingRgbColors([Array(21).fill(1), Array(21).fill(1), Array(21).fill(1)]));
-    await new WootingOps(board, 0).setKeyColors({ 0x20: 0xf800 });
-    expect(board.outputs.map((o) => o.command)).toEqual([0x0e]);
   });
 });
 

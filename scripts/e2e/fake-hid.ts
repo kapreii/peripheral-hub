@@ -47,7 +47,12 @@ const layers = [0, 1, 2, 3].map((p) => {
   return [encodeKeyMapping(main), new Uint8Array(), new Uint8Array(), new Uint8Array()];
 });
 board.set(0x33, 0, [0x0a, 4, 0x08, 5, 0x10, 10, 0x18, 1]); // dim after 5 min, off after 10, debounce filter on
-let layerWrites: { profile: number; layer: number; body: Uint8Array; after: number }[] = [];
+board.layers = layers;
+board.count = query.get("fw") === "old" ? null : 4;
+if (query.has("one")) { // as delivered: a single profile, every other slot empty
+  board.count = 1; board.active = 0; layers.length = 1;
+  for (const key of [...board.store.keys()]) if (!key.endsWith(":0")) board.store.delete(key);
+}
 (window as unknown as { __layers: typeof layers }).__layers = layers;
 (window as unknown as { __board: FakeWooting }).__board = board;
 
@@ -60,21 +65,12 @@ async function answer(cmd: number, param: number): Promise<Uint8Array> {
   switch (cmd) {
     case 0x01: return ok(cmd, [0x03, 0x00, 2, 14, 2]);
     case 0x03: { const serial = [...new TextEncoder().encode("A03B2417W0042H1337")]; return ok(cmd, [serial.length, 0, ...serial]); }
-    case 0x0b: return ok(cmd, [board.active, 0, board.active]);
     case 0x37: {
       if (slot >= 4) return ok(cmd, [0, 0]);
       return (await board.query(cmd, slot))!;
     }
-    case 0x21: case 0x26: return ok(cmd, [0, 0]);
-    case 0x17: board.active = slot; return ok(cmd, [0, 0]);
+    case 0x21: return ok(cmd, [0, 0]);
     case 0x08: case 0x35: case 0x2a: await board.save(cmd, slot); return ok(cmd, [0, 0]);
-    case 0x30: {
-      for (const w of layerWrites) if (w.after-- <= 0) layers[w.profile][w.layer] = w.body;
-      layerWrites = layerWrites.filter((w) => w.after >= 0);
-      const selector = param & 0xffff, profile = selector === 0xffff ? board.active : selector & 0x1f;
-      const layer = (param >>> 16) & 0xff, body = layers[profile]?.[layer] ?? new Uint8Array();
-      return ok(cmd, [body.length & 0xff, body.length >> 8, ...body]);
-    }
   }
   return (await board.query(cmd, param)) ?? Uint8Array.from([0xd1, 0xda, cmd, 0x66, 0, 0]);
 }
@@ -96,11 +92,6 @@ const device = {
   async sendReport(reportId: number, data: BufferSource) {
     if (!this.opened) throw new DOMException("The device must be opened first.", "InvalidStateError");
     const b = new Uint8Array(data as ArrayBuffer);
-    if (b[2] === 0x14) { // key layer write: flags, layer, additional u16, len u16, body
-      const len = b[7] | (b[8] << 8);
-      layerWrites.push({ profile: (b[3] >> 1) & 0x1f, layer: b[4], body: b.slice(9, 9 + len), after: board.lag });
-      return;
-    }
     await board.output({ reportId, data: b });
   },
   async receiveFeatureReport() { return new DataView(new ArrayBuffer(8)); },

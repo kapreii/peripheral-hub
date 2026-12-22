@@ -54,7 +54,7 @@ const badge = await pg.$eval(`${key(Q)} .badge-v`, (e) => e.textContent).catch((
 const slider = await pg.$eval('input[type="range"][data-edit="keyActuation"]', (e) => e.value).catch(() => null);
 check("per-key actuation saves and the slider keeps 1.5", /Saved/.test(t) && badge === "1.50" && slider === "1.5", `${t} | badge ${badge} | slider ${slider}`);
 const outs = await pg.evaluate(() => window.__board.outputs.map((o) => [o.command, o.profile]));
-check("actuation write went to the active profile (2nd)", JSON.stringify(outs.at(-1)) === JSON.stringify([0x15, 1]), JSON.stringify(outs.at(-1)));
+check("actuation write went to the active profile (2nd)", outs.some(([c]) => c === 0x15) && outs.every(([, p]) => p === 1), JSON.stringify(outs));
 
 // 3. default actuation slider
 await setControl('input[type="range"][data-edit="actuation"]', 2.2);

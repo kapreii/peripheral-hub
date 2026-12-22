@@ -28,7 +28,8 @@ import { LiveStream } from "./live/stream.ts";
 import { editFromControl } from "./ui/controls.ts";
 import { akcRequest, dragSelection, hexToRgb565, pointsBetween, QUICK_SELECTIONS, rapidEdit, restoreCode, toggleSelection, type Point } from "./ui/keyboard-actions.ts";
 import { preparePhoto } from "./ui/cutout.ts";
-import { DEFAULT_KEYBOARD_UI, SELECTING_TABS, type AkcKind, type KbTab, type KeyboardUi } from "./ui/keyboard-view.ts";
+import { compareVersions } from "./core/firmware.ts";
+import { DEFAULT_KEYBOARD_UI, lightLimit, SELECTING_TABS, type AkcKind, type KbTab, type KeyboardUi } from "./ui/keyboard-view.ts";
 import { capture, PendingEdits, restore } from "./ui/preserve.ts";
 import type { AppView } from "./ui/settings-view.ts";
 import { syncPair } from "./ui/sync.ts";
@@ -185,12 +186,15 @@ async function readKeyboard(handle: HIDDevice) {
   const remap = new RemapService(keymapTransport(client as never, status.activeProfile ?? 0), { profileIndex: status.activeProfile ?? 0 });
   const colors = ops && rgbCore ? await quiet("key colors", () => ops.readColors()) : null;
   const global = ops ? await quiet("keyboard settings", () => ops.readGlobal()) : null;
+  const slots = ops ? await quiet("profile count", () => ops.profileCount()) : null;
+  const running = ops ? await quiet("running settings", () => ops.runningDiffers()) : null;
+  if (running) diag.add("note", `the keyboard runs something else than its profile: ${JSON.stringify(running)}`);
   const layers = await quiet("key layers", () => remap.readLayers(4));
   const usable = ops && layers && layers[0] ? layers : null; // without a known profile there is nothing safe to write to
   return {
-    status: wootingStatusView(status),
+    status: { ...wootingStatusView(status), ...(slots ? { profileCount: slots } : {}) },
     data: keyboardData({
-      status, perKeyActuation, perKeyRapid, akc: akc as never, rgbCore, rgbColor: colors && mostUsed(colors), colors, global, layers: usable,
+      status, perKeyActuation, perKeyRapid, akc: akc as never, rgbCore, rgbColor: colors && mostUsed(colors), colors, global, running, slots, layers: usable,
       layerNote: usable ? null : "The key layers could not be read from this keyboard.",
     }),
     remap,
@@ -479,9 +483,10 @@ function wakeMouse() {
 
 /**
  * Queues one keyboard write; `key` names the control, so a newer value for it replaces one still waiting.
+ * The keyboard is made to run what was saved, unless `load` is false (nothing was saved, or the change does that itself).
  * The board is read again and the page redrawn once nothing else is waiting. Resolves to true when it saved.
  */
-async function keyboardWrite(key: string, label: string, run: (ops: WootingOps, client: WootingHidClient) => Promise<unknown>): Promise<boolean> {
+async function keyboardWrite(key: string, label: string, run: (ops: WootingOps, client: WootingHidClient) => Promise<unknown>, load = true): Promise<boolean> {
   let saved = false;
   await keyboardQueue.add(key, async () => {
     let failure: string | null = null;
@@ -494,7 +499,11 @@ async function keyboardWrite(key: string, label: string, run: (ops: WootingOps, 
       if (active !== null && active !== keyboardOps.profile) {
         throw new Error("The keyboard is on another profile now, so nothing was written. The hub shows that profile now: make the change again.");
       }
-      await run(keyboardOps, keyboardClient);
+      const ops = keyboardOps, client = keyboardClient;
+      if (load) {
+        const { running, counter } = await ops.commit(() => run(ops, client));
+        diag.add("note", `saved; running it: ${running ? "yes" : "no"}; save counter ${counter ?? "unknown"}`);
+      } else await run(ops, client);
       saved = true;
     } catch (err) {
       failure = (err as Error).message;
@@ -505,12 +514,15 @@ async function keyboardWrite(key: string, label: string, run: (ops: WootingOps, 
     pendingKeyboard.clear();
     await reloadKeyboard().catch((e) => diag.add("error", `re-read: ${(e as Error).message}`));
     if (lastProblem) problem(`${lastProblem} (Diagnostics at the bottom of the page can be copied.)`);
+    else if (load && model.keyboard?.data?.running) problem("Saved, but the keyboard still runs its old settings. Unplug it, plug it in again and check.");
     else say("Saved to the keyboard.");
     lastProblem = null;
   });
   return saved;
 }
 let lastProblem: string | null = null;
+/** From this firmware on the keyboard keeps a profile's effects while Tachyon is on (Wootility checks the same). */
+const KEEPS_EFFECTS = "2.10.0";
 
 /** Queues one mouse change. The edit is built when it runs, from what the mouse holds then. */
 async function mouseWrite(key: string, build: () => LycanEdit | null) {
@@ -597,7 +609,7 @@ root.addEventListener("click", async (e) => {
   const action = target.dataset.action;
   if (action !== "remap-restore") kbUi.confirmRestore = false;
   const confirmed = kbUi.confirmImport;
-  kbUi.confirmCopy = null; kbUi.confirmImport = null;
+  kbUi.confirmCopy = null; kbUi.confirmImport = null; kbUi.confirmLight = false; kbUi.confirmDelete = false;
   const d = target.dataset;
   switch (action) {
     case "rescan": await refresh(); break;
@@ -671,7 +683,22 @@ root.addEventListener("click", async (e) => {
     case "profile": {
       const slot = Number(d.slot), wrong = profileProblem(slot, model.keyboard?.status?.profileCount ?? null);
       if (wrong) return problem(wrong);
-      await keyboardWrite("profile", "Switching profile", (_ops, client) => client.switchProfile(slot));
+      await keyboardWrite("profile", "Switching profile", (ops) => ops.activate(slot), false);
+      break;
+    }
+    case "profile-new": kbUi.newProfile = true; kbUi.newName = undefined; draw(); root.querySelector<HTMLInputElement>("[data-new-profile]")?.select(); break;
+    case "profile-new-cancel": kbUi.newProfile = false; draw(); break;
+    case "profile-create": {
+      const name = root.querySelector<HTMLInputElement>("[data-new-profile]")?.value ?? "", start = d.start === "clean" ? "clean" : "copy";
+      const made = await keyboardWrite("profile-create", "Making the new profile", async (ops) => ops.activate(await ops.addProfile(name, start)), false);
+      if (made) { kbUi.newProfile = false; draw(); }
+      break;
+    }
+    case "profile-delete-ask": kbUi.confirmDelete = true; draw(); break;
+    case "profile-delete": {
+      const slot = Number(d.slot);
+      // The keyboard may have been switched meanwhile; keyboardWrite refuses then, so the right profile goes.
+      await keyboardWrite("profile-delete", "Deleting the profile", (ops) => ops.removeProfile(slot), false);
       break;
     }
     case "kb-tab": kbUi.tab = d.tab as KbTab; kbUi.picked = null; kbUi.enter = true; draw(); kbUi.enter = false; break;
@@ -691,6 +718,15 @@ root.addEventListener("click", async (e) => {
       break;
     }
     case "paint": await paint(d.color!); break;
+    case "use-saved": await keyboardWrite("use-saved", "Loading the saved settings", (ops) => ops.useSaved()); break;
+    case "lights-on": {
+      const data = model.keyboard?.data;
+      if (data) await keyboardWrite("rgbBrightness", "Turning the lights on", (ops) => ops.setRgbBrightness(brightnessRaw(lightLimit(data, kbUi))));
+      break;
+    }
+    case "light-unlock-ask": kbUi.confirmLight = true; draw(); break;
+    case "light-unlock": kbUi.lightUnlocked = true; draw(); break;
+    case "light-unlock-cancel": draw(); break;
     case "profile-rename": {
       const name = root.querySelector<HTMLInputElement>("[data-profile-name]")?.value ?? "";
       await keyboardWrite("rename", "Renaming the profile", (ops) => ops.rename(name));
@@ -707,7 +743,7 @@ root.addEventListener("click", async (e) => {
     case "profile-export": {
       const name = activeName();
       let text = "";
-      const read = await keyboardWrite("export", "Reading the profile", async (ops) => { text = JSON.stringify(await ops.exportProfile(name), null, 1); });
+      const read = await keyboardWrite("export", "Reading the profile", async (ops) => { text = JSON.stringify(await ops.exportProfile(name), null, 1); }, false);
       if (read) { saveFile(`${name.replace(/[^\p{L}\p{N} _-]/gu, "") || "Profile"} - keyboard backup.json`, text); note("Backup ready.", 4000); }
       break;
     }
@@ -802,6 +838,7 @@ root.addEventListener("input", (e) => {
   if (el.dataset.edit === "deskColor") return applyLook(remembered.mat, el.value); // shown at once, kept when the color box closes
   if (el.type === "number" || el.type === "text") el.dataset.typing = "1";
   if (el.dataset.pair) syncPair(root, el);
+  if (el.dataset.newProfile !== undefined) kbUi.newName = el.value;
   // The actuation lines on the keys and in the switch follow the slider before anything is saved.
   if (el.dataset.edit === "keyActuation" && el.value) painter.previewActuation(Number(el.value), kbUi.selection);
   if (el.dataset.edit === "actuation" && el.value) painter.previewActuation(Number(el.value), ALL_MATRIX.filter((m) => model.keyboard?.data?.actuation[m] === undefined));
@@ -840,9 +877,15 @@ root.addEventListener("change", async (e) => {
     case "actuation": return send("Saving default actuation", (ops) => ops.setBase({ actuationMm: value }), actuationProblem(value));
     case "rtEnabled": return send(checked ? "Turning Rapid Trigger on" : "Turning Rapid Trigger off", (ops) => ops.setBase({ rapidTriggerEnabled: checked }));
     case "rtSensitivity": return send("Saving Rapid Trigger sensitivity", (ops) => ops.setBase({ rapidTriggerSensitivityMm: value }), sensitivityProblem(value));
-    case "tachyon": return send(checked ? "Turning Tachyon mode on" : "Turning Tachyon mode off", (ops) => ops.setBase({ tachyon: checked }));
-    case "rgbBrightness":
-      return send("Saving brightness", (ops) => ops.setRgbBrightness(brightnessRaw(value)), value >= 0 && value <= 100 ? null : "Brightness must be 0 to 100 %.");
+    case "tachyon": {
+      kbUi.lightUnlocked = false;
+      const fw = model.keyboard?.status?.firmwareVersion, keepsEffects = !fw || compareVersions(fw, KEEPS_EFFECTS) >= 0;
+      return send(checked ? "Turning Tachyon mode on" : "Turning Tachyon mode off", (ops) => ops.setTachyon(checked, keepsEffects));
+    }
+    case "rgbBrightness": {
+      const data = model.keyboard?.data, limit = data ? lightLimit(data, kbUi) : 100;
+      return send("Saving brightness", (ops) => ops.setRgbBrightness(brightnessRaw(value)), value >= 0 && value <= limit ? null : `Brightness must be 0 to ${limit} %${limit < 100 ? " while Tachyon mode is on" : ""}.`);
+    }
     case "rgbEffect": { const effect = el.value; return send("Saving effect", (ops) => ops.setRgbEffect(effect)); }
     case "rgbColor": case "keyColor": return paint(el.value);
     case "effectOption": {
@@ -1002,6 +1045,21 @@ window.addEventListener("focus", () => {
   if (model.keyboard?.configurable && !keyboardQueue.busy) void keyboardQueue.add("refresh", () => refreshKeyboard(lastFound.keyboard));
   if (model.mouse?.configurable && !mouseQueue.busy) void mouseQueue.add("refresh", () => refreshMouse(lastFound.mouse));
 });
+
+// The profile keys on the keyboard itself: while the keyboard is on screen, the hub follows them.
+async function followProfile() {
+  if (document.hidden || model.view !== "keyboard" || !model.keyboard?.data || (model.keyboard.status?.profileCount ?? 0) < 2 || keyboardQueue.busy || !keyboardOps) return;
+  const shown = keyboardOps.profile;
+  await keyboardQueue.add("follow", async () => {
+    const now = await diag.quietly(() => keyboardOps!.activeProfile()).catch(() => null);
+    if (now === null || now === shown || keyboardQueue.waiting > 0) return;
+    await reloadKeyboard();
+    kbUi.newProfile = false;
+    note(`The keyboard is on "${activeName()}" now.`, 4000);
+    draw();
+  }).catch(() => {});
+}
+setInterval(followProfile, 1500);
 
 // The battery level: read again every minute, but only while someone can see it.
 let batteryAt = Date.now();

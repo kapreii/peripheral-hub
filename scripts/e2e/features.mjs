@@ -87,6 +87,22 @@ try {
   check("then pressing Space, Enter and an arrow changes nothing and does not scroll", (await pg.evaluate(() => __board.outputs.length)) === before && (await pg.evaluate(() => scrollY)) === y);
   await click('label.toggle:has([data-edit="tachyon"])'); await saved();
 
+  // ---- what the keyboard runs, next to what its profile holds
+  const runs = () => pg.evaluate(() => { const b = __board.running(0x27), r = __board.running(0x32), bytes = [...b].join(); return { tachyon: bytes.includes(",40,1"), light2: r[2] === 8 ? (r[3] & 127) | (r[3] > 127 ? r[4] << 7 : 0) : 0, counter: __board.counters[__board.active] }; });
+  const c0 = (await runs()).counter;
+  await click('label.toggle:has([data-edit="tachyon"])'); await saved();
+  { const r = await runs(); check("Tachyon is running, not just saved, with the light at 70 %", r.tachyon && r.light2 === 179 && r.counter > c0, JSON.stringify(r)); }
+  await click('[data-tab="rgb"]');
+  check("brightness is limited during Tachyon and effects wait", (await pg.$eval('input[type="range"][data-edit="rgbBrightness"]', (e) => e.max)) === "70" && (await pg.$eval('[data-edit="rgbEffect"]', (e) => e.disabled)));
+  await click('[data-action="light-unlock-ask"]'); await click('[data-action="light-unlock"]'); await set('input[type="range"][data-edit="rgbBrightness"]', 90);
+  { const ok = await saved(), r = await runs(); check("the limit can be lifted", ok === true && r.light2 === 230, `${ok} ${JSON.stringify(r)}`); }
+  await click('[data-tab="actuation"]'); await click('label.toggle:has([data-edit="tachyon"])'); await saved();
+  await pg.evaluate(() => { __board.run(0x32, [0x0a, 0x02, 0x08, 0x00, 0x22, 0x00]); window.dispatchEvent(new Event("focus")); });
+  await pg.waitForSelector('[data-action="use-saved"]', { timeout: 15000 }).catch(() => {});
+  check("lights the keyboard keeps off are noticed", /lights at 0 %/.test(await pg.$eval(".kb-main .ask", (e) => e.textContent).catch(() => "")));
+  await click('[data-action="use-saved"]');
+  { const ok = await saved(), r = await runs(); check("one button brings the saved lights back", ok === true && r.light2 === 230 && !(await pg.$('[data-action="use-saved"]')), `${ok} ${JSON.stringify(r)}`); }
+
   // ---- keyboard settings
   await click('[data-tab="rapid"]'); await set('[data-edit="keyRtEnabled"]', true); await saved();
   await set('[data-edit="keyRtSplit"]', true); await saved(); await set('input[type="range"][data-edit="keyRtRelease"]', 0.6);

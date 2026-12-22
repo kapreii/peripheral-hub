@@ -3,7 +3,7 @@ import {
   type WootingActuationProfile, type WootingAkcProfile, type WootingFullRapidTriggerProfile, type WootingRgbCore, type WootingRgbEffect,
 } from "@openmouse/keyboard-protocol/wooting";
 import type { KeyboardStatus } from "@openmouse/keyboard-protocol/drivers";
-import type { GlobalSettings } from "./ops.ts";
+import type { GlobalSettings, RunningNow } from "./ops.ts";
 import { rgb565ToHex } from "../../ui/keyboard-actions.ts";
 import type { AkcEntry, AkcKind, KeyboardData, RtKey } from "../../ui/keyboard-view.ts";
 
@@ -18,18 +18,14 @@ export interface KeyboardReads {
   /** The 6 x 21 color grid, RGB565. */
   colors?: number[][] | null;
   global?: GlobalSettings | null;
+  running?: RunningNow | null;
+  /** What the board says about its slots; null or missing when it can't add or delete any. */
+  slots?: number | null;
   layers?: (number[][] | null)[] | null;
   layerNote?: string | null;
 }
 
 const KINDS: readonly AkcKind[] = ["rappySnappy", "socd", "dks", "modTap", "toggleKey"];
-/** ARM "Static" = base brightness + one analogBomb layer at 127 (OpenMouse capture). */
-const STATIC_BOMB = 127;
-
-function isStatic(layers: readonly WootingRgbEffect[] | null): boolean {
-  return !layers || layers.length === 0
-    || (layers.length === 1 && layers[0].kind === "analogBomb" && (layers[0] as { baseBrightness: number }).baseBrightness === STATIC_BOMB);
-}
 
 /** Everything the keyboard section shows, from the driver's reads. Unread parts stay null. */
 export function keyboardData(r: KeyboardReads): KeyboardData {
@@ -56,7 +52,7 @@ export function keyboardData(r: KeyboardReads): KeyboardData {
   const rgb = r.rgbCore
     ? {
       brightness: r.rgbCore.base ? Math.round((r.rgbCore.base.brightness / 255) * 100) : null,
-      effect: isStatic(r.rgbCore.layers) ? "static" : r.rgbCore.layers![0].kind,
+      effect: r.rgbCore.layers?.[0]?.kind ?? "static",
       color: r.rgbColor ? rgb565ToHex(r.rgbColor) : null,
     }
     : null;
@@ -68,6 +64,7 @@ export function keyboardData(r: KeyboardReads): KeyboardData {
     colors: r.colors ? colors : null,
     effectLayer: (r.rgbCore?.layers?.[0] as never) ?? null,
     global: r.global ?? null,
+    running: r.running ?? null,
     // KBase field 6; protobuf omits it at 0.
     tickRate: r.status.analogProfile ? (fields.find((f) => f.field === 6)?.value ?? 0) as 0 | 1 | 2 : null,
     baseActuationMm: r.status.analogProfile?.actuationMm ?? null,
@@ -80,7 +77,9 @@ export function keyboardData(r: KeyboardReads): KeyboardData {
     layerNote: r.layerNote ?? null,
     akc,
     rgb,
-    profileNames: r.status.profileNames,
+    // The driver counts named slots; a slot whose name could not be read still exists.
+    profileNames: r.slots ? Array.from({ length: r.slots }, (_, i) => r.status.profileNames[i] ?? null) : r.status.profileNames,
+    canAddProfiles: !!r.slots,
     activeProfile: r.status.activeProfile,
     // KBase field 5 = Wootility's tachyonModeEnabled; protobuf omits it when false.
     tachyon: r.status.analogProfile ? (fields.find((f) => f.field === 5)?.value ?? 0) === 1 : null,
@@ -91,8 +90,7 @@ export function brightnessRaw(percent: number): number {
   return Math.round((Math.min(100, Math.max(0, percent)) / 100) * 255);
 }
 
-/** Effect layers to write for a chosen effect, using Wootility's defaults. */
+/** Effect layers to write for a chosen effect, using Wootility's defaults. Static is no layer at all. */
 export function rgbLayersFor(effect: string): WootingRgbEffect[] {
-  if (effect === "static") return [{ ...wootingRgbEffectDefaults("analogBomb"), baseBrightness: STATIC_BOMB } as WootingRgbEffect];
-  return [wootingRgbEffectDefaults(effect as WootingRgbEffect["kind"])];
+  return effect === "static" ? [] : [wootingRgbEffectDefaults(effect as WootingRgbEffect["kind"])];
 }

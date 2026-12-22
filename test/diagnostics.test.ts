@@ -71,3 +71,10 @@ describe("HID instrumentation", () => {
     expect(log.entries[0].text).toMatch(/…\(306 bytes\)$/);
   });
 });
+
+test("a routine check leaves no lines, everything else still does", async () => {
+  const log = new DiagLog();
+  await log.quietly(async () => { log.add("hid", "poll"); log.add("error", "real"); });
+  log.add("hid", "write");
+  expect(log.entries.map((e) => e.text)).toEqual(["real", "write"]);
+});

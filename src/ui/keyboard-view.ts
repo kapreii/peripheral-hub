@@ -1,7 +1,7 @@
 import { wootingJitActivationLabel, wootingSocdModeLabel, wootingDksChangeLabel, wootingRgbEffectFields } from "@openmouse/keyboard-protocol/wooting";
 import { WOOTING_60HE_LAYOUT, type KeyCap } from "../drivers/wooting/layout.ts";
 import { KEY_CATEGORY_LABEL, WOOTING_KEYS, WOOTING_NO_KEY, type KeyCategory } from "../drivers/wooting/keycodes.ts";
-import { PROFILE_NAME_MAX, type GlobalSettings } from "../drivers/wooting/ops.ts";
+import { MAX_PROFILES, PROFILE_NAME_MAX, TACHYON_BRIGHTNESS, type GlobalSettings, type RunningNow } from "../drivers/wooting/ops.ts";
 import { QUICK_SELECTIONS, rgb565ToHex } from "./keyboard-actions.ts";
 import { esc, select, slider as sliderOf, toggle } from "./parts.ts";
 
@@ -34,6 +34,8 @@ export interface KeyboardData {
   rgb: { brightness: number | null; effect: string | null; color?: string | null } | null;
   profileNames: readonly (string | null)[];
   activeProfile: number | null;
+  /** The firmware can add and delete profiles. */
+  canAddProfiles?: boolean;
   /** Tachyon mode for the active profile; null when it could not be read. */
   tachyon: boolean | null;
   /** "#rrggbb" of every key, by matrix index. */
@@ -42,6 +44,8 @@ export interface KeyboardData {
   effectLayer?: Record<string, number | boolean> | null;
   tickRate?: 0 | 1 | 2 | null;
   global?: GlobalSettings | null;
+  /** What the keyboard is doing right now, when that isn't what the profile holds. */
+  running?: RunningNow | null;
 }
 
 /** What the user has chosen on screen. */
@@ -58,6 +62,15 @@ export interface KeyboardUi {
   confirmCopy?: number | null;
   /** Name of the chosen backup file's profile, waiting for a yes. */
   confirmImport?: string | null;
+  /** The form for a new profile is open. */
+  newProfile?: boolean;
+  /** The name typed there so far. */
+  newName?: string;
+  /** "Delete this profile" was pressed once and waits for a yes. */
+  confirmDelete?: boolean;
+  /** Tachyon's brightness limit was lifted for now, or waits for a yes. */
+  lightUnlocked?: boolean;
+  confirmLight?: boolean;
   /** The tab was just opened: play its entrance once. */
   enter?: boolean;
 }
@@ -212,7 +225,7 @@ ${slider("keyActuation", "Selected keys", 0.1, 4, 0.1, first, "mm")}
 <button data-action="reset-actuation">Reset selected keys to the default</button>` : needKeys}
 <h3>Default for every key</h3>${slider("actuation", "Default actuation", 0.1, 4, 0.1, data.baseActuationMm, "mm")}
 ${data.tachyon === null ? "" : `<h3>Performance</h3>${toggle("tachyon", "Tachyon mode", data.tachyon)}
-<p class="hint">Tachyon mode lowers input latency. The keyboard turns RGB effects off while it is on.</p>`}`;
+<p class="hint">Tachyon mode lowers input latency. While it is on, the light is limited to ${TACHYON_LIGHT} % and the keyboard keeps RGB effects off.</p>`}`;
 }
 
 function rapidPanel(data: KeyboardData, ui: KeyboardUi): string {
@@ -338,16 +351,32 @@ function effectOptions(data: KeyboardData): string {
   }).join("");
 }
 
+/** Highest brightness during Tachyon, in percent. */
+export const TACHYON_LIGHT = Math.round((TACHYON_BRIGHTNESS / 255) * 100);
+
+/** The highest brightness the slider offers now. A light that is already brighter keeps its place on the slider. */
+export const lightLimit = (data: KeyboardData, ui: KeyboardUi) =>
+  data.tachyon && !ui.lightUnlocked && (data.rgb?.brightness ?? 0) <= TACHYON_LIGHT ? TACHYON_LIGHT : 100;
+
+function lightLimitNote(limit: number, ui: KeyboardUi): string {
+  if (limit === 100) return "";
+  if (ui.confirmLight) return `<div class="ask" role="alert"><b>Allow more than ${TACHYON_LIGHT} %?</b>
+<p>Tachyon mode and a bright light together need more power. With a long or thin cable, keys may then press themselves or the keyboard may drop out. Wooting's own cable, plugged straight into the PC, is fine.</p>
+<div class="chips"><button class="primary" data-action="light-unlock">Allow it</button><button data-action="light-unlock-cancel">Cancel</button></div></div>`;
+  return `<p class="hint">Tachyon mode limits the light to ${TACHYON_LIGHT} %, as Wootility does.</p><div class="chips"><button class="chip" data-action="light-unlock-ask">Allow a brighter light</button></div>`;
+}
+
 function rgbPanel(data: KeyboardData, ui: KeyboardUi): string {
   if (!data.rgb) return `<h2>RGB</h2><p class="warn">RGB settings could not be read from the keyboard.</p>`;
-  const n = ui.selection.length, options = effectOptions(data);
+  const n = ui.selection.length, options = data.tachyon ? "" : effectOptions(data), limit = lightLimit(data, ui);
   const current = n ? data.colors?.[ui.selection[0]] ?? data.rgb.color : data.rgb.color;
   const swatches = `<div class="swatches">${SWATCHES.map(([hex, name]) => `<button class="swatch" data-action="paint" data-color="${hex}" style="--c:${hex}" title="${name}" aria-label="${name}"></button>`).join("")}
 <label class="swatch custom" title="Any color"><input type="color" data-edit="${n ? "keyColor" : "rgbColor"}" value="${esc(current ?? "#ffffff")}" aria-label="Any color"></label></div>`;
   return `<h2>RGB settings</h2>${data.tachyon ? `<p class="warn">Tachyon mode is on, so the keyboard keeps its effects off. Turn it off on the Actuation Point tab to see them.</p>` : ""}
 <h3>Paint</h3><p>${n ? `Pick a color for the <b>${n} selected key${n === 1 ? "" : "s"}</b>.` : "Select keys to paint only those, or pick a color now for the whole keyboard."}</p>${swatches}${selectionTools}
-<h3>Light</h3>${slider("rgbBrightness", "Global brightness", 0, 100, 1, data.rgb.brightness, "%")}
-${select("rgbEffect", "Effect", RGB_EFFECTS, data.rgb.effect ?? "static")}
+<h3>Light</h3>${data.rgb.brightness === 0 ? `<div class="ask" role="status"><b>The lights are off: brightness is 0 %.</b><div class="chips"><button class="primary" data-action="lights-on">Turn the lights on</button></div></div>` : ""}
+${slider("rgbBrightness", "Global brightness", 0, limit, 1, data.rgb.brightness, "%")}${lightLimitNote(limit, ui)}
+${select("rgbEffect", "Effect", RGB_EFFECTS, data.rgb.effect ?? "static", data.tachyon ? "disabled" : "")}
 ${options ? `<div class="options">${options}</div>` : ""}`;
 }
 
@@ -355,21 +384,31 @@ function profilesPanel(data: KeyboardData, ui: KeyboardUi): string {
   const name = (i: number) => data.profileNames[i] ?? `Profile ${i + 1}`;
   const chips = data.profileNames.map((_, i) =>
     `<button class="slot" data-action="profile" data-slot="${i}" aria-pressed="${i === data.activeProfile}">${esc(name(i))}</button>`).join("");
-  const now = data.activeProfile, g = data.global;
+  const now = data.activeProfile, g = data.global, count = data.profileNames.length;
   const yesNo = (question: string, yes: string, cancel: string) => `<div class="ask" role="alert"><b>${question}</b><div class="chips">${yes}<button data-action="${cancel}">Cancel</button></div></div>`;
   const tools = now === null ? "" : `<h3>${esc(name(now))}</h3>
 <div class="rename"><label class="pick"><span>Name</span> <input type="text" data-profile-name maxlength="${PROFILE_NAME_MAX}" value="${esc(name(now))}"></label><button data-action="profile-rename">Rename</button></div>
 ${typeof ui.confirmCopy === "number"
     ? yesNo(`Replace everything in "${esc(name(ui.confirmCopy))}" with a copy of "${esc(name(now))}"?`, `<button class="primary" data-action="profile-copy" data-slot="${ui.confirmCopy}">Yes, replace it</button>`, "profile-ask-cancel")
-    : `<div class="chips"><span class="label">Copy this profile to</span>${data.profileNames.map((_, i) => i === now ? "" : `<button class="chip" data-action="profile-copy-ask" data-slot="${i}">${esc(name(i))}</button>`).join("")}</div>`}
-<h3>Backup</h3><p>Save this profile to a file: actuation, Rapid Trigger, remaps, advanced keys and colors.</p>
+    : count < 2 ? "" : `<div class="chips"><span class="label">Copy this profile to</span>${data.profileNames.map((_, i) => i === now ? "" : `<button class="chip" data-action="profile-copy-ask" data-slot="${i}">${esc(name(i))}</button>`).join("")}</div>`}
+${!data.canAddProfiles || count < 2 ? "" : ui.confirmDelete
+    ? yesNo(`Delete "${esc(name(now))}"? Its settings are gone for good, unless you saved a backup file.`, `<button class="primary" data-action="profile-delete" data-slot="${now}">Yes, delete it</button>`, "profile-ask-cancel")
+    : `<div class="chips"><button data-action="profile-delete-ask">Delete this profile</button></div>`}
+<h3>Backup</h3><p>Save this profile to a file: actuation, Rapid Trigger, remaps, advanced keys, colors and gamepad settings.</p>
 ${ui.confirmImport ? yesNo(`Replace everything in "${esc(name(now))}" with the backup "${esc(ui.confirmImport)}"?`, `<button class="primary" data-action="profile-import-yes">Yes, replace it</button>`, "profile-ask-cancel")
     : `<div class="chips"><button data-action="profile-export">Save backup file</button><button data-action="profile-import">Restore from a file</button></div>`}`;
   const board = !g ? "" : `<h3>Whole keyboard, every profile</h3>
 ${g.dimMinutes === null ? "" : slider("dimMinutes", "Dim the lights after", 1, 120, 1, g.dimMinutes, "min")}
 ${g.offMinutes === null ? "" : slider("offMinutes", "Turn the lights off after", 1, 120, 1, g.offMinutes, "min")}
 ${toggle("debounceFilter", "Debounce filter", g.debounceFilter)}${toggle("invertNumLock", "Invert Num Lock", g.invertNumLock)}`;
-  return `<h2>Profiles</h2><p>The keyboard stores ${data.profileNames.length} profiles. Press the one to use.</p><div class="slots">${chips}</div>${tools}${board}`;
+  const intro = !data.canAddProfiles ? `The keyboard stores ${count} profiles. Press the one to use.`
+    : `${count} of ${MAX_PROFILES} places on the keyboard are used.${count > 1 ? " Press the profile to use." : ""}`;
+  const add = !data.canAddProfiles ? "" : count >= MAX_PROFILES ? `<p class="hint">All ${MAX_PROFILES} places are used. Delete a profile to make room for another.</p>`
+    : !ui.newProfile ? `<div class="chips"><button data-action="profile-new">New profile</button></div>`
+      : `<div class="ask new-profile"><b>New profile</b><div class="rename"><label class="pick"><span>Name</span> <input type="text" data-new-profile maxlength="${PROFILE_NAME_MAX}" value="${esc(ui.newName ?? `Profile ${count + 1}`)}"></label></div>
+<p>A copy has every setting of "${esc(now === null ? "" : name(now))}". A clean one starts with normal keys, 1.5 mm actuation, white light and no extras; only your Fn layers and gamepad settings come along.</p>
+<div class="chips"><button class="primary" data-action="profile-create" data-start="copy">Copy "${esc(now === null ? "" : name(now))}"</button><button data-action="profile-create" data-start="clean">Start clean</button><button data-action="profile-new-cancel">Cancel</button></div></div>`;
+  return `<h2>Profiles</h2><p>${intro}</p><div class="slots">${chips}</div>${add}${tools}${board}`;
 }
 
 const GAMEPAD = `<h2>Gamepad</h2><p class="warn">Gamepad settings are not available yet.</p>
@@ -381,6 +420,13 @@ const DIAGNOSTICS = `<details class="diag"><summary>Diagnostics</summary>
 <p class="hint">If something doesn't save, copy this and send it along: it lists what the hub sent to your keyboard and mouse and what came back. It never includes what you type or your keyboard's serial number.</p>
 <button data-action="copy-diag">Copy diagnostics</button><textarea readonly rows="10" aria-label="Diagnostics log"></textarea></details>`;
 
+function notRunning(r: RunningNow): string {
+  const light = r.brightness === null ? "" : ` and the lights at ${r.brightness} %`;
+  return `<div class="ask" role="status"><b>Your keyboard isn't using everything saved in this profile.</b>
+<p>Right now it runs with Tachyon mode ${r.tachyon ? "on" : "off"}${light}.</p>
+<div class="chips"><button class="primary" data-action="use-saved">Use the saved settings</button></div></div>`;
+}
+
 export function renderKeyboardSection(data: KeyboardData, ui: KeyboardUi): string {
   const tabs = TABS.map(([id, name, ico]) =>
     `<button class="tab" role="tab" data-action="kb-tab" data-tab="${id}" aria-selected="${id === ui.tab}">${ico}<span>${name}</span></button>`).join("");
@@ -390,5 +436,5 @@ export function renderKeyboardSection(data: KeyboardData, ui: KeyboardUi): strin
   }[ui.tab]();
   const live = ui.tab === "actuation" || ui.tab === "rapid" ? livePanel(data, ui) : "";
   return `<div class="kb-layout" data-hue="${ui.tab}"><nav class="kb-tabs" role="tablist">${tabs}</nav>
-<div class="kb-main">${keyboard(data, ui)}<div class="under${live ? " with-live" : ""}${ui.enter ? " enter" : ""}"><section class="panel">${panel}</section>${live}</div>${DIAGNOSTICS}</div></div>`;
+<div class="kb-main">${data.running ? notRunning(data.running) : ""}${keyboard(data, ui)}<div class="under${live ? " with-live" : ""}${ui.enter ? " enter" : ""}"><section class="panel">${panel}</section>${live}</div>${DIAGNOSTICS}</div></div>`;
 }

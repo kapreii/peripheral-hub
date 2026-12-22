@@ -95,3 +95,29 @@ Source: Wooting's analog SDK, `wooting-analog-sdk/src/device.rs`. Read only; not
 - Mod Tap hold time is stored in 10 ms steps. DKS secondary actuation uses the depth encoding above.
 - Color grid = matrix row and column, 6 x 21 RGB565, in two pages (read 0x23/0x24, write 0x0E/0x0F).
 - Keyboard-wide settings: read 0x33, write 0x17. Profile name: read 0x37, write 0x1A, up to 30 bytes.
+
+## Saved profile and running copy (0.10.1)
+
+Read from a real 60HE (ARM, 2.14.2) and from Wootility 5.4.3's code on 2026-12-22. Nothing was written to the keyboard to find this out.
+
+- **Two copies.** Selector 0-3 reads the saved profile, 0xFFFF what the keyboard runs. They can differ: with 0.10.0 the saved profile had Tachyon on and brightness 255, while the keyboard ran with Tachyon off and brightness 0.
+- **Save flag.** An output with bit 0 of the flags set reaches the saved profile only. Wootility ends every "Save to keyboard" with feature **0x26** `reloadProfile`, which loads the saved profile into the running copy. The hub now does the same after every change and compares both copies.
+- **Lights.** 0x16, 0x0E and 0x0F with flags 0 (no save flag, no profile) change the running copy; feature **0x08** with the profile then stores everything that is running. Reading 0x32 of the saved profile shows the change only after 0x08. The hub up to 0.10.0 read before sending 0x08, gave up, and never sent it. All three blocks are always written, because 0x08 also stores what was running but never saved.
+- **Static** is an empty effect list (`22 00`). The capture `[wave, analogBomb 127]` in OpenMouse's notes was Wave plus an Analog bomb layer someone had added.
+- **Tachyon.** Turning it on, Wootility lowers brightness to `round(0.7 * 255)` = 179 if it is higher, and removes effects on firmware before 2.10.0. From 2.10.0 the profile keeps them and the keyboard leaves them off. Above 70 % the slider asks first.
+- **Save counter.** Feature **0x48** returns a u32 per profile. Wootility keeps profiles in the browser and reads one again only when this number differs from the one it remembers. A 0x11 save did not move it (97 before and after). Wootility reads it again after saving the name block (0x1A), so the hub writes that block back unchanged when a change left the counter alone. Whether 0x1A moves it is inferred, not measured; the diagnostics log shows the counter after every save.
+
+## Profile slots (0.10.1)
+
+Firmware 2.10.0 and newer; older boards always have four.
+
+| Feature command | Meaning |
+|---|---|
+| 0x3E, parameter 0 | number of onboard profiles (1 on the 60HE that was read) |
+| 0x40, slot | adds a profile; Wootility only ever passes the next free slot, up to 4 |
+| 0x3F, slot | removes a profile; Wootility only ever passes the last one |
+| 0x17, slot | makes a profile the active one |
+
+- A slot that doesn't exist answers with status OK and an empty body (0x27, 0x28, 0x29, 0x30, 0x31, 0x34, 0x37), so an added slot has to be filled completely, keys included.
+- To delete one in the middle, Wootility removes the last slot and rewrites the profiles behind the gap. The hub moves them up first and removes the last slot afterwards, so nothing is lost if a write fails.
+- Gamepad blocks (read 0x28 and 0x29, write 0x12 and 0x13) are copied as stored, never edited.

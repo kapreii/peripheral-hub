@@ -82,6 +82,41 @@ await scenario("remap: switching profile on the keyboard does not mix profiles",
   const q = await pg.evaluate(() => { const l = window.__layers[1][0]; /* row 2: skip rows 0,1 (25 bytes each) */ return l[2 * 25 + 4 + 1]; });
   return { pass: q === 17, detail: `${t} | Q on profile 2 is now code ${q} (17 = Q, 55 = profile 1's F1)` };
 });
+await scenario("profiles: a keyboard with one profile gets a second, edits it, and gives it back", "?one", async ({ pg, tab, set, val, done }) => {
+  const steps = [], ask = (f) => pg.evaluate(f), slots = () => pg.$$eval('[data-action="profile"]', (b) => b.map((x) => x.textContent + (x.getAttribute("aria-pressed") === "true" ? "*" : "")).join());
+  await tab("profiles");
+  steps.push([/1 of 4/.test(await pg.$eval(".panel", (e) => e.textContent)), "counts one"]);
+  await pg.click('[data-action="profile-new"]');
+  await pg.keyboard.type("Ranked"); // the suggested name is selected, ready to be typed over
+  await pg.click('[data-action="profile-create"][data-start="copy"]'); let t = await done(); await sleep(400);
+  steps.push([/Saved/.test(t) && (await slots()) === "Main,Ranked*", `made and switched to: ${t} | ${await slots()}`]);
+  const q = await ask(() => window.__layers[1]?.[0]?.[2 * 25 + 4 + 1]);
+  steps.push([q === 55, `keys came along (${q})`]);
+  await tab("actuation"); await set('input[type="range"][data-edit="actuation"]', 1.3); await done(); await sleep(300);
+  const depth = () => ask(() => [0, 1].map((p) => String([...window.__board.get(0x27, p)].slice(2, 6))));
+  { const [a, b] = await depth(); steps.push([a !== b, "editing it leaves the first alone"]); }
+  await ask(() => { window.__board.query(0x17, 0); window.__board.query(0x26, 0); }); // the profile keys on the keyboard
+  await sleep(3500);
+  steps.push([(await val('input[type="range"][data-edit="actuation"]')) === "4", `follows the keyboard's own switch (${await val('input[type="range"][data-edit="actuation"]')} mm)`]);
+  await tab("profiles"); await pg.click('[data-action="profile"][data-slot="1"]'); t = await done(); await sleep(300);
+  steps.push([(await slots()) === "Main,Ranked*", `switches back: ${await slots()}`]);
+  await pg.click('[data-action="profile-delete-ask"]'); await pg.click('[data-action="profile-delete"]'); t = await done(); await sleep(400);
+  steps.push([/Saved/.test(t) && (await slots()) === "Main*" && (await ask(() => window.__board.count)) === 1, `deleted: ${t} | ${await slots()}`]);
+  return { pass: steps.every(([ok]) => ok), detail: steps.filter(([ok]) => !ok).map(([, d]) => d).join("; ") || `${steps.length} steps` };
+});
+await scenario("profiles: a new one that can't be filled leaves nothing behind and keeps the typed name", "?one", async ({ pg, tab, done }) => {
+  await tab("profiles");
+  await pg.evaluate(() => { window.__board.refuse = (read, p) => p === 1 && read === 0x27; });
+  await pg.click('[data-action="profile-new"]'); await pg.keyboard.type("Ranked"); await pg.click('[data-action="profile-create"][data-start="copy"]');
+  const t = await done(); await sleep(300);
+  const [count, name] = [await pg.evaluate(() => window.__board.count), await pg.$eval("[data-new-profile]", (e) => e.value).catch(() => null)];
+  return { pass: !/^Saved/.test(t) && count === 1 && name === "Ranked", detail: `${t} | ${count} profile(s), name "${name}"` };
+});
+await scenario("profiles: older firmware shows its four slots and no buttons it can't serve", "?fw=old", async ({ pg, tab }) => {
+  await tab("profiles");
+  const n = (await pg.$$('[data-action="profile"]')).length, b = (await pg.$$('[data-action="profile-new"], [data-action="profile-delete-ask"]')).length;
+  return { pass: n === 4 && b === 0, detail: `${n} slots, ${b} buttons` };
+});
 await scenario("rapid: the sensitivity slider works when the key's Rapid Trigger was off", "", async ({ pg, tab, set, val, done }) => {
   await tab("rapid"); await pg.click(key(0x61));
   await set('input[type="range"][data-edit="keyRtSensitivity"]', 0.7);

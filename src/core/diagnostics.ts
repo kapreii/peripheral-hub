@@ -16,7 +16,15 @@ export class DiagLog {
   entries: DiagEntry[] = [];
   constructor(readonly limit = 1000, readonly now: () => number = () => Date.now()) {}
 
+  private muted = 0;
+  /** Leaves out what a routine check sends and gets, so it doesn't push the useful lines out of the log. */
+  async quietly<T>(run: () => Promise<T>): Promise<T> {
+    this.muted++;
+    try { return await run(); } finally { this.muted--; }
+  }
+
   add(kind: string, text: string) {
+    if (this.muted && kind === "hid") return;
     this.entries.push({ at: this.now(), kind, text });
     if (this.entries.length > this.limit) this.entries.splice(0, this.entries.length - this.limit);
   }

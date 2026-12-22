@@ -36,9 +36,10 @@ describe("keyboardData", () => {
     expect(d.rgb).toEqual({ brightness: 100, effect: "wave", color: null });
   });
 
-  test("an analogBomb layer at 127 is how ARM firmware stores Static", () => {
-    const d = keyboardData({ status: status as never, rgbCore: { base: { brightness: 64 }, layers: [{ kind: "analogBomb", baseBrightness: 127, useAnalogCurve: false }] } as never });
-    expect(d.rgb).toEqual({ brightness: 25, effect: "static", color: null });
+  test("no effect layer is Static, and Analog bomb is an effect of its own", () => {
+    const of = (layers: unknown[]) => keyboardData({ status: status as never, rgbCore: { base: { brightness: 64 }, layers } as never }).rgb;
+    expect(of([])).toEqual({ brightness: 25, effect: "static", color: null });
+    expect(of([{ kind: "analogBomb", baseBrightness: 127, useAnalogCurve: false }])?.effect).toBe("analogBomb");
   });
 
   test("anything not read stays unknown instead of looking empty", () => {
@@ -46,6 +47,17 @@ describe("keyboardData", () => {
     expect([d.akc, d.rgb, d.layers]).toEqual([null, null, null]);
     expect(d.profileNames).toEqual(["main", "fps", null, null]);
     expect(d.activeProfile).toBe(1);
+  });
+});
+
+describe("profile slots", () => {
+  test("the board's own count decides, also when a name could not be read", () => {
+    const d = keyboardData({ status: { ...status, profileNames: ["main"] } as never, slots: 2 });
+    expect([d.profileNames, d.canAddProfiles]).toEqual([["main", null], true]);
+  });
+  test("older firmware keeps the names it has and can't add any", () => {
+    const d = keyboardData({ status: status as never, slots: null });
+    expect([d.profileNames, d.canAddProfiles]).toEqual([["main", "fps", null, null], false]);
   });
 });
 
@@ -66,8 +78,8 @@ describe("RGB writes", () => {
   test("percent back to raw", () => {
     expect([brightnessRaw(100), brightnessRaw(25), brightnessRaw(0)]).toEqual([255, 64, 0]);
   });
-  test("Static is written as the firmware stores it", () => {
-    expect(rgbLayersFor("static")).toEqual([expect.objectContaining({ kind: "analogBomb", baseBrightness: 127 })]);
+  test("Static is written as no effect at all, as Wootility does", () => {
+    expect(rgbLayersFor("static")).toEqual([]);
   });
   test("other effects use Wootility's defaults", () => {
     expect(rgbLayersFor("wave")[0].kind).toBe("wave");

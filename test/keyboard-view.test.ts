@@ -232,6 +232,95 @@ describe("Tachyon mode", () => {
   });
 });
 
+describe("Tachyon and the lights", () => {
+  const light = () => q('input[type="range"][data-edit="rgbBrightness"]') as HTMLInputElement;
+  const rgb = (brightness: number) => ({ brightness, effect: "static", color: null });
+  test("brightness stops at 70 % while Tachyon is on, says why, and can be unlocked", () => {
+    show(data({ tachyon: true, rgb: rgb(70) }), ui({ tab: "rgb" }));
+    expect(light().max).toBe("70");
+    expect(q(".panel")?.textContent).toMatch(/limits the light to 70/);
+    expect(q('[data-action="light-unlock-ask"]')).not.toBeNull();
+    show(data({ tachyon: true, rgb: rgb(70) }), ui({ tab: "rgb", confirmLight: true }));
+    expect(q('.ask [data-action="light-unlock"]')).not.toBeNull();
+    show(data({ tachyon: true, rgb: rgb(70) }), ui({ tab: "rgb", lightUnlocked: true }));
+    expect(light().max).toBe("100");
+  });
+  test("a light that is already brighter is not cut off on screen", () => {
+    show(data({ tachyon: true, rgb: rgb(90) }), ui({ tab: "rgb" }));
+    expect([light().max, light().value]).toEqual(["100", "90"]);
+  });
+  test("without Tachyon there is no limit", () => {
+    show(data({ tachyon: false, rgb: rgb(70) }), ui({ tab: "rgb" }));
+    expect(light().max).toBe("100");
+    expect(q('[data-action="light-unlock-ask"]')).toBeNull();
+  });
+  test("effects can't be chosen while the keyboard keeps them off", () => {
+    show(data({ tachyon: true }), ui({ tab: "rgb" }));
+    expect((q('select[data-edit="rgbEffect"]') as HTMLSelectElement).disabled).toBe(true);
+    show(data({ tachyon: false }), ui({ tab: "rgb" }));
+    expect((q('select[data-edit="rgbEffect"]') as HTMLSelectElement).disabled).toBe(false);
+  });
+  test("the Tachyon switch says what it does to the lights", () => {
+    show(data({ tachyon: false }), ui());
+    expect(q(".panel")?.textContent).toMatch(/70 %.*effects/);
+  });
+  test("lights at 0 % are pointed out, with a button to turn them on", () => {
+    show(data({ rgb: rgb(0) }), ui({ tab: "rgb" }));
+    expect(q(".panel")?.textContent).toMatch(/lights are off/i);
+    expect(q('[data-action="lights-on"]')).not.toBeNull();
+    show(data({ rgb: rgb(5) }), ui({ tab: "rgb" }));
+    expect(q('[data-action="lights-on"]')).toBeNull();
+  });
+});
+
+describe("a keyboard that isn't running its saved profile", () => {
+  test("says what it runs instead, on every tab, with one button to load the profile", () => {
+    for (const tab of ["actuation", "rgb", "profiles"] as const) {
+      show(data({ running: { tachyon: false, brightness: 0 } }), ui({ tab }));
+      expect(q(".kb-main .ask")?.textContent).toMatch(/Tachyon mode off.*lights at 0 %/);
+      expect(qa('[data-action="use-saved"]')).toHaveLength(1);
+    }
+    show(data({ running: null }), ui());
+    expect(q('[data-action="use-saved"]')).toBeNull();
+  });
+});
+
+describe("adding and deleting profiles", () => {
+  const one = { profileNames: ["main"], activeProfile: 0, canAddProfiles: true };
+  test("says how many of the four places are used and offers a new one", () => {
+    show(data(one), ui({ tab: "profiles" }));
+    expect(q(".panel")?.textContent).toMatch(/1 of 4/);
+    expect(q('[data-action="profile-new"]')).not.toBeNull();
+    // With a single profile there is nothing to copy to and nothing that may be deleted.
+    expect(q(".panel")?.textContent).not.toMatch(/Copy this profile to/);
+    expect(q('[data-action="profile-delete-ask"]')).toBeNull();
+  });
+  test("a new profile asks for a name and what to start from", () => {
+    show(data(one), ui({ tab: "profiles", newProfile: true }));
+    const name = q("input[data-new-profile]") as HTMLInputElement;
+    expect([name.value, name.maxLength]).toEqual(["Profile 2", 30]);
+    expect(qa('[data-action="profile-create"]').map((b) => b.dataset.start)).toEqual(["copy", "clean"]);
+    expect(q('[data-action="profile-create"][data-start="copy"]')?.textContent).toMatch(/main/);
+    expect(q('[data-action="profile-new-cancel"]')).not.toBeNull();
+  });
+  test("a full keyboard says so instead of offering a fifth", () => {
+    show(data({ profileNames: ["a", "b", "c", "d"], activeProfile: 1, canAddProfiles: true }), ui({ tab: "profiles" }));
+    expect(q('[data-action="profile-new"]')).toBeNull();
+    expect(q(".panel")?.textContent).toMatch(/all 4 places are used/i);
+  });
+  test("firmware that can't add profiles shows neither button", () => {
+    show(data({ profileNames: ["main", null, null, null], activeProfile: 0, canAddProfiles: false }), ui({ tab: "profiles" }));
+    expect(qa('[data-action="profile-new"], [data-action="profile-delete-ask"]')).toHaveLength(0);
+  });
+  test("deleting asks first, by name", () => {
+    show(data({ profileNames: ["main", "Ranked"], activeProfile: 1, canAddProfiles: true }), ui({ tab: "profiles" }));
+    expect(q('[data-action="profile-delete-ask"]')).not.toBeNull();
+    show(data({ profileNames: ["main", "Ranked"], activeProfile: 1, canAddProfiles: true }), ui({ tab: "profiles", confirmDelete: true }));
+    expect(q(".ask")?.textContent).toMatch(/Delete "Ranked"/);
+    expect(q('[data-action="profile-delete"]')!.dataset.slot).toBe("1");
+  });
+});
+
 describe("remap restore and drag selection hints", () => {
   test("the Remap tab says that right-click puts a key back", () => {
     show(data(), ui({ tab: "remap" }));

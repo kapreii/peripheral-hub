@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.1 (2026-12-22)
+
+- Fixed: brightness and effects were not saved on a real 60HE ("it still reads the old value"). They now go out the way Wootility saves them
+- Fixed: a saved change could wait in the keyboard until it was plugged in again, Tachyon mode for one. The hub now makes the keyboard run what it saved, checks that it does, and points out when it does something else
+- Tachyon mode works as in Wootility: it lowers the light to 70 %, brightness stops there until you allow more, and effects wait
+- New keyboard profiles: add up to four, as a copy or a clean start, and delete them again (keyboard firmware 2.10 or newer)
+- The hub follows when you switch profile on the keyboard itself, and shows only the profiles that exist
+- Wootility now notices what the hub changed: the hub moves the save counter it looks at
+- Static is no longer mixed up with the Analog bomb effect, and lights at 0 % are pointed out
+- Backups and copies of a profile include its gamepad settings
+
 ## 0.10.0 (2026-12-22)
 
 - An installer, and **Check for updates** in Settings, which gets new versions from the releases on GitHub

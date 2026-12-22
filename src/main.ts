@@ -16,6 +16,7 @@ import type { UpdateView } from "../electron/updater.ts";
 import type { Photo, PhotoQuery } from "../electron/photo-service.ts";
 import { LycanClient } from "./drivers/lycan/client.ts";
 import { reachLycan } from "./drivers/lycan/reach.ts";
+import { createSoundScreen, type FiltersBridge, type SoundBridge } from "./gear/sound-screen.ts";
 import { REPORT_ID as LYCAN_REPORT, type LycanEdit } from "./drivers/lycan/protocol.ts";
 import { wootingStatusView } from "./drivers/wooting.ts";
 import { brightnessRaw, keyboardData } from "./drivers/wooting/keyboard-data.ts";
@@ -68,6 +69,8 @@ declare global {
     hub?: {
       /** Keyboard profiles kept in the hub. */
       profiles?: { list(): Promise<SavedProfile[]>; get(id: string): Promise<unknown>; save(profile: unknown, over?: string): Promise<SavedProfile[]>; remove(id: string): Promise<SavedProfile[]> };
+      /** Windows' sound devices, and the voice filters. */
+      sound?: SoundBridge; filters?: FiltersBridge;
       /** What the program's settings file holds about the look; read before the page starts. */
       look?: unknown;
       latestWootingFirmware(): Promise<LatestFirmware>;
@@ -128,6 +131,7 @@ function followPointer(yes: boolean) {
 }
 
 let drawnView: string | null = null, drawnHtml = "";
+const sounds = createSoundScreen({ sound: window.hub?.sound, filters: window.hub?.filters, root, draw: () => draw(), say: (t) => say(t), problem: (t) => problem(t), isOpen: () => model.view === "sound", log: (t) => diag.add("error", t) });
 /** The mouse button is down: replacing the page now would drop the drag or swallow the click, so drawing waits. */
 let pointerHeld = false;
 let drawWaiting = false;
@@ -137,6 +141,7 @@ function draw() {
   drawWaiting = false;
   if (model.keyboard) model.keyboard.ui = kbUi;
   model.mouseUi = mouseUi;
+  model.gear = sounds.gear; model.headsets = sounds.headset; model.sound = sounds.view;
   const sameView = drawnView === model.view, next = html();
   if (sameView && model.view === "home" && next === drawnHtml) return; // nothing to fill in there, so nothing can differ
   drawnHtml = next;
@@ -150,6 +155,7 @@ function draw() {
   painter.attach();
   followPointer(painter.watchesPointer);
   if (!sameView) void followKeys();
+  if (drawnView === "sound" && !sameView) sounds.close(); // the microphone is let go of as soon as its screen closes
   drawnView = model.view;
 }
 
@@ -415,6 +421,7 @@ async function refresh() {
   lastFound = detect(await navigator.hid.getDevices());
   model.scanning = false;
   void refreshOthers();
+  void sounds.refresh();
   // Separate queues: a sleeping mouse takes seconds to give up and must not hold back the keyboard.
   await Promise.all([
     keyboardQueue.add("refresh", () => refreshKeyboard(lastFound.keyboard)),
@@ -657,6 +664,7 @@ root.addEventListener("click", async (e) => {
   if (model.message && Date.now() - messageAt > 400) { setMessage(null); root.querySelector(".toast")?.remove(); }
   const action = target.dataset.action;
   if (action !== "remap-restore") kbUi.confirmRestore = false;
+  if (action && /^(snd|flt)-/.test(action)) return void await sounds.click(action, target.dataset);
   const confirmed = kbUi.confirmImport;
   kbUi.confirmCopy = null; kbUi.confirmImport = null; kbUi.confirmLight = false; kbUi.confirmDelete = false;
   kbUi.confirmSave = null; kbUi.confirmLoad = null; kbUi.confirmForget = null;
@@ -698,6 +706,7 @@ root.addEventListener("click", async (e) => {
     case "open-keyboard": model.view = "keyboard"; draw(); break;
     case "open-mouse": model.view = "mouse"; mouseUi.tracking = false; mouseUi.diy = undefined; painter.resetTester(); draw(); break;
     case "home": model.view = "home"; mouseUi.capturing = null; draw(); if (otherClient) void otherQueue.add("close", closeOther); break;
+    case "open-sound": await sounds.open(d.id!); model.view = "sound"; draw(); break;
     case "open-other": {
       const device = model.others?.find((o) => o.id === d.id);
       if (device) await openOther(device);
@@ -923,6 +932,7 @@ root.addEventListener("change", async (e) => {
     if (lastInput === "pointer") el.blur(); // or the next key you test would pick another entry
   }
   if (!edit) return;
+  if (await sounds.change(edit, el)) return;
   const value = Number(el.value || NaN), checked = (el as HTMLInputElement).checked ?? false;
   const keys = [...kbUi.selection];
   /** Checks, keeps the new value on screen while it saves, then queues the write. */
@@ -1176,6 +1186,9 @@ async function refreshBattery(now = false) {
   if (model.view === "home") drawnHtml = html(); // what is on the page now, so the next look at it finds nothing to do
 }
 setInterval(() => void refreshBattery(), BATTERY_MS);
+// Volume and mute may be changed in Windows or on the device; a headset's battery is read along.
+setInterval(() => { if (document.hidden) return; if (model.view === "home" || model.view === "sound") void sounds.follow(); }, 2000);
+setInterval(() => { if (!document.hidden) void sounds.readBattery(); }, 15_000);
 
 // Minimized: the key stream closes. Behind other windows the light previews hold still; in front again they go on.
 window.addEventListener("focus", painter.stepEffect);

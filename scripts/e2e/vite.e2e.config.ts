@@ -11,6 +11,7 @@ export default defineConfig({
     outDir: resolve(root, "dist-e2e"), emptyOutDir: true,
     rollupOptions: { input: resolve(root, "scripts/e2e/e2e.html") },
   },
+  worker: { format: "es" },
   plugins: [{
     name: "e2e-html",
     buildStart() {

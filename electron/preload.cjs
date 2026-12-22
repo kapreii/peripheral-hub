@@ -14,6 +14,17 @@ contextBridge.exposeInMainWorld("hub", {
     save: (profile, over) => ipcRenderer.invoke("profiles:save", profile, over),
     remove: (id) => ipcRenderer.invoke("profiles:remove", id),
   },
+  sound: {
+    list: () => ipcRenderer.invoke("sound:list"),
+    change: (id, change) => ipcRenderer.invoke("sound:change", id, change),
+    formats: (id, channels) => ipcRenderer.invoke("sound:formats", id, channels),
+  },
+  filters: {
+    get: () => ipcRenderer.invoke("filters:get"),
+    set: (change) => ipcRenderer.invoke("filters:set", change),
+    onState: (run) => { ipcRenderer.on("filters:state", (_e, state) => run(state)); },
+    onMeters: (run) => { ipcRenderer.on("filters:meters", (_e, m) => run(m)); },
+  },
   look: ipcRenderer.sendSync("look:get"),
   settings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (change) => ipcRenderer.invoke("settings:save", change),

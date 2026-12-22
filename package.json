@@ -43,7 +43,14 @@
       "!node_modules/node-hid/{hidapi,src,hidapi-src,binding.gyp}",
       "!node_modules/node-hid/{hidapi,src}/**",
       "!node_modules/node-hid/prebuilds/**",
-      "node_modules/node-hid/prebuilds/HID-win32-x64/**"
+      "node_modules/node-hid/prebuilds/HID-win32-x64/**",
+      "!node_modules/koffi/{doc,vendor,lib}",
+      "!node_modules/koffi/{doc,vendor,lib}/**",
+      "!node_modules/koffi/src/koffi/{src,CMakeLists.txt}",
+      "!node_modules/koffi/src/koffi/src/**",
+      "!node_modules/koffi/{CHANGELOG.md,cnoke.cjs}",
+      "!node_modules/@koromix/**",
+      "node_modules/@koromix/koffi-win32-x64/**"
     ],
     "directories": {
       "output": "release"
@@ -79,7 +86,8 @@
       }
     ],
     "asarUnpack": [
-      "node_modules/node-hid/**"
+      "node_modules/node-hid/**",
+      "node_modules/@koromix/**"
     ],
     "npmRebuild": false,
     "electronLanguages": [

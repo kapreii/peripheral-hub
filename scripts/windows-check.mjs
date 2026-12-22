@@ -51,6 +51,25 @@ const gone = () => until(async () => { const l = await (await fetch(`http://127.
 await p.evaluate(() => window.close()); check("closed: the page is gone, the hub stays in the tray", (await gone()) && running() > 0, `${running()} processes, ${ps(`'{0:N0} MB' -f ((Get-Process -Name 'Peripheral Hub' | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`)}`);
 start(); p = await page(); check("starting it again brings the window back", !!p);
 
+// Sound, with a virtual cable standing in for microphone and speakers (build.yml installs it).
+{ const ends = await p.evaluate(() => window.hub.sound.list()), mic = ends.find((e) => e.flow === "in" && /cable/i.test(e.device)), out = ends.find((e) => e.flow === "out" && /cable/i.test(e.device) && !/16/.test(e.part));
+  if (!mic || !out) check("sound: finds the virtual cable", false, JSON.stringify(ends.map((e) => [e.flow, e.part, e.device])));
+  else {
+    check("sound: finds microphones and outputs", true, `${mic.part}, ${out.part}`);
+    const a = await p.evaluate((id) => window.hub.sound.change(id, { volume: 0.42 }), mic.id), at = a.devices.find((e) => e.id === mic.id); check("sound: changes a microphone's level", a.error === null && Math.abs(at.volume - 0.42) < 0.01, `${at.volume}`); await p.evaluate((id) => window.hub.sound.change(id, { volume: 1 }), mic.id);
+    // The filtered voice goes back into the same cable, quieter each time around, so a short sound dies away by itself.
+    await p.evaluate(() => { window.__m = []; window.hub.filters.onMeters((m) => window.__m.push(m)); });
+    const end = (e) => ({ part: e.part, device: e.device }), state = () => p.evaluate(() => window.hub.filters.get().then((f) => f.state)), n0 = running();
+    await p.evaluate((mic, out) => window.hub.filters.get().then((f) => window.hub.filters.set({ filters: { ...f.filters, on: true, gain: -12, noise: { on: false } }, mic, out })), end(mic), end(out));
+    check("sound: the filters start", !!(await until(async () => (await state())?.state === "running", 25_000)), JSON.stringify(await state())); console.log("NOTE", ps(`$p = Get-Process -Name 'Peripheral Hub'; '{0} processes, {1:N0} MB with the filters on' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`));
+    const peak = async (ms) => { await p.evaluate(() => { window.__m.length = 0; }); await wait(ms); return p.evaluate(() => [Math.max(-120, ...window.__m.map((m) => m.input)), Math.max(-120, ...window.__m.map((m) => m.output)), window.__m.length]); };
+    const still = await peak(1500), beep = `[console]::beep(600, 1500)`; spawn("powershell", ["-NoProfile", "-Command", beep], { stdio: "ignore" }).on("error", () => {}); const loud = await peak(3500);
+    check("sound: a tone goes through the filters", loud[0] > -50 && loud[1] < loud[0] - 6 && loud[1] > loud[0] - 20 && loud[2] > 10, `quiet ${still.map((x) => x.toFixed(0))}, tone ${loud.map((x) => x.toFixed(0))}`);
+    await p.evaluate(() => window.close()); await gone(); await wait(2500); const c1 = cpu(); await wait(5000); console.log("NOTE in the tray with the filters on:", running(), "processes,", (((cpu() - c1) / 5) * 100).toFixed(1), "% of one core"); check("sound: the filters go on in the tray", running() > 2, `${running()} processes`);
+    start(); p = await page(); check("sound: and still run when the window is back", (await p.evaluate(() => window.hub.filters.get())).state?.state === "running");
+    await p.evaluate(() => window.hub.filters.get().then((f) => window.hub.filters.set({ filters: { ...f.filters, on: false } }))); await wait(1500); check("sound: switched off, their page is gone", running() <= n0, `${running()} of ${n0}`);
+  } }
+
 // Everything chosen has to survive the worst moment: the program is killed right after a change.
 const look = () => p.evaluate(() => { const h = document.documentElement, v = (n) => h.style.getPropertyValue(n); return [h.dataset.theme, v("--accent"), v("--glow-color"), v("--text-size"), h.hasAttribute("data-bold")].join(" "); });
 const pick = async () => { await openSettings(); await p.waitForSelector('[data-theme="custom"]'); return p.evaluate(() => { const set = (s, v) => { const e = document.querySelector(s); if (e.type === "checkbox") e.checked = v; else e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); };

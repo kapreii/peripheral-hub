@@ -1,3 +1,6 @@
+import type { SoundGear } from "../gear/catalog.ts";
+import type { HeadsetNow } from "../gear/sound-screen.ts";
+import { batteryText, soundScreen, type SoundView } from "./sound-view.ts";
 import { firmwareStatus } from "../core/firmware.ts";
 import type { LatestFirmware } from "../core/firmware-source.ts";
 import type { LycanSnapshot } from "../drivers/lycan/client.ts";
@@ -49,7 +52,7 @@ export interface OtherView {
 
 export interface HubModel {
   webhid: boolean;
-  view: "home" | "keyboard" | "mouse" | "other" | "settings";
+  view: "home" | "keyboard" | "mouse" | "other" | "sound" | "settings";
   keyboard: {
     name: string;
     configurable: boolean;
@@ -68,6 +71,12 @@ export interface HubModel {
   others?: readonly AnyDevice[];
   /** The one of them whose screen is open. */
   other?: OtherView | null;
+  /** Microphones, headsets, audio interfaces and the PC's own sound. */
+  gear?: readonly SoundGear[];
+  /** What a headset's dongle says, by the device's id. */
+  headsets?: (id: string) => HeadsetNow | null;
+  /** The one of them whose screen is open. */
+  sound?: SoundView | null;
   /** Product photos by "keyboard", "mouse" or another device's id. */
   photos?: Record<string, PhotoView | undefined>;
   look?: Look;
@@ -121,6 +130,10 @@ const NAV = {
   home: icon('<rect x="4" y="5" width="20" height="12" rx="2.5"/><path d="M14 17v6M9 23h10"/>'),
   keyboard: icon('<rect x="3" y="7" width="22" height="14" rx="3"/><path d="M7.5 12h.01M12 12h.01M16.5 12h.01M20.5 12h.01M9.5 16.5h9"/>'),
   mouse: icon('<rect x="8" y="3" width="12" height="22" rx="6"/><path d="M14 8v4"/>'),
+  mic: icon('<rect x="10.5" y="3" width="7" height="13" rx="3.5"/><path d="M6.5 13a7.5 7.5 0 0 0 15 0M14 20.5V25M10 25h8"/>'),
+  headset: icon('<path d="M5 17v-3a9 9 0 0 1 18 0v3"/><rect x="4" y="16" width="4.5" height="7" rx="2"/><rect x="19.5" y="16" width="4.5" height="7" rx="2"/><path d="M22 23c0 2-2.5 2.5-5 2.5"/>'),
+  interface: icon('<rect x="3" y="8" width="22" height="12" rx="2.5"/><circle cx="9" cy="14" r="2.6"/><circle cx="17" cy="14" r="2.6"/><path d="M22 12v4"/>'),
+  speakers: icon('<path d="M5 11v6h4l6 5V6l-6 5z"/><path d="M19 10.5a5 5 0 0 1 0 7M22 7.5a9 9 0 0 1 0 13"/>'),
   settings: icon('<path d="M4 9h12M22 9h2M4 19h2M12 19h12"/><circle cx="19" cy="9" r="3"/><circle cx="9" cy="19" r="3"/>'),
 };
 
@@ -134,11 +147,26 @@ function rail(m: HubModel): string {
   const others = (m.others ?? []).map((o) => item(m.view === "other" && m.other?.device.id === o.id, `data-action="open-other" data-id="${esc(o.id)}"`, NAV[o.kind], fullName(o)));
   const own = [m.keyboard ? item(m.view === "keyboard", `data-action="open-keyboard"`, NAV.keyboard, m.keyboard.name) : "",
     m.mouse ? item(m.view === "mouse", `data-action="open-mouse"`, NAV.mouse, m.mouse.name, m.mouse.battery ? batteryAside(m.mouse.battery) : "", " data-battery-aside") : ""];
-  const devices = [...own, ...others].join("");
+  const gear = (m.gear ?? []).map((g) => item(m.view === "sound" && m.sound?.gear.id === g.id, `data-action="open-sound" data-id="${esc(g.id)}"`, gearIcon(g), gearName(g), ...gearAside(g, m)));
+  const devices = [...own, ...others, ...gear].join("");
   return `<nav class="rail" id="rail" aria-label="Peripheral Hub"><span class="brand">Peripheral Hub</span>
 ${item(m.view === "home", `data-action="home"`, NAV.home, "Your setup")}
 ${devices ? `<span class="rail-head">Devices</span>${devices}` : ""}
 <span class="rail-end">${item(m.view === "settings", `data-action="settings"`, NAV.settings, "Settings")}</span></nav>`;
+}
+
+const gearName = (g: SoundGear) => `${g.brand} ${g.name}`.trim();
+const gearIcon = (g: SoundGear) => NAV[g.kind === "mic" || g.kind === "headset" || g.kind === "interface" ? g.kind : "speakers"];
+const gearAside = (g: SoundGear, m: HubModel): [string, string] => { const b = m.headsets?.(g.id)?.battery; return b ? [`${b.charging ? BOLT : ""}${b.percent}%`, ""] : g.mics[0]?.muted && g.kind === "mic" ? ["Muted", ""] : ["", ""]; };
+/** What matters about it at a glance. */
+function gearFacts(g: SoundGear, m: HubModel): string {
+  const mic = g.mics[0], out = g.outs[0], now = m.headsets?.(g.id), parts: string[] = [];
+  if (now && !now.on) return "Switched off";
+  if (now?.battery) parts.push(batteryText(now.battery));
+  if (g.kind === "mic" && mic) parts.push(mic.muted ? "Muted" : `Level ${Math.round(mic.volume * 100)}%`);
+  else if (out && g.kind !== "pc") parts.push(out.muted ? "Muted" : `Volume ${Math.round(out.volume * 100)}%`);
+  else if (g.kind === "pc") parts.push(`${g.mics.length + g.outs.length} sockets and outputs`);
+  return parts.join("<i class=\"dot\"></i>");
 }
 
 function settings(m: HubModel): string {
@@ -177,8 +205,8 @@ ${m.webhid ? "" : `<p class="warn">The hub can't reach USB devices from here. Cl
 ${otherKb ? tile("keyboard", onDesk(otherKb), keyboardArt(photo(otherKb.id)), "", otherKb) : tile("keyboard", kb, keyboardArt(kb ? photo("keyboard") : null), kbFacts + (update ? `<span class="badge">Firmware update available</span>` : ""))}
 ${otherMouse ? tile("mouse", onDesk(otherMouse), mouseStill(photo(otherMouse.id)), "", otherMouse) : tile("mouse", mouse, mouseStill(mouse ? photo("mouse") : null), msFacts)}
 </main>
-${others.length ? `<section class="others"><h2>Also plugged in</h2><div class="other-list">${others.map((o) => `<button class="other" data-action="open-other" data-id="${esc(o.id)}">${otherArt(o)}<span><b>${esc(fullName(o))}</b><span class="small">${o.kind === "mouse" ? "Mouse" : "Keyboard"}</span></span></button>`).join("")}</div></section>` : ""}
-${(kb ?? otherKb) && (mouse ?? otherMouse) ? "" : `<p class="hint">The hub finds keyboards and mice of any brand and detects them automatically when you plug one in.</p>`}`;
+${others.length || m.gear?.length ? `<section class="others"><h2>Also plugged in</h2><div class="other-list">${(m.gear ?? []).map((g) => `<button class="other gear" data-action="open-sound" data-id="${esc(g.id)}">${gearIcon(g)}<span><b>${esc(gearName(g))}</b><span class="small">${gearFacts(g, m)}</span></span></button>`).join("")}${others.map((o) => `<button class="other" data-action="open-other" data-id="${esc(o.id)}">${otherArt(o)}<span><b>${esc(fullName(o))}</b><span class="small">${o.kind === "mouse" ? "Mouse" : "Keyboard"}</span></span></button>`).join("")}</div></section>` : ""}
+${(kb ?? otherKb) && (mouse ?? otherMouse) ? "" : `<p class="hint">The hub finds keyboards, mice, microphones and headsets of any brand and detects them automatically when you plug one in.</p>`}`;
 }
 const fullName = (o: AnyDevice) => `${o.brand} ${o.name}`.trim();
 const OTHER_ICON = {
@@ -343,6 +371,7 @@ export function render(m: HubModel): string {
   const body = m.view === "settings" ? settings(m) : m.view === "keyboard" && m.keyboard ? keyboardSection(m)
     : m.view === "mouse" && m.mouse ? mouseSection(m)
     : m.view === "other" && m.other ? otherSection(m)
+    : m.view === "sound" && m.sound ? `${top(gearName(m.sound.gear))}${soundScreen(m.sound)}`
     : home(m);
   return `<div class="hub"><div class="frame">${rail(m)}${burger(m)}<div class="scrim" data-action="rail" aria-hidden="true"></div><div class="screen${m.fade ? " fade" : ""}" data-view="${m.view}">${body}</div></div></div>${m.message ? `<p class="toast${m.message.kind === "error" ? " bad" : ""}" role="${m.message.kind === "error" ? "alert" : "status"}">${esc(m.message.text)}</p>` : ""}`;
 }

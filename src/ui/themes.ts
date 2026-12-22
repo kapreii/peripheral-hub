@@ -15,14 +15,14 @@ export function hexOf(l: number, c: number, h: number): string {
 
 type Lch = [l: number, c: number, h: number];
 type Vars = Record<string, string>;
-interface Spec { /** Hue and strength of the ground. */ h: number; c: number; accent: Lch; /** The mat's paper: darkest, middle, lightest. */ paper: [Lch, Lch, Lch]; set?: Vars }
+interface Spec { /** Hue and strength of the ground, and how much lighter or darker than usual it is. */ h: number; c: number; shift?: number; accent: Lch; /** The mat's paper: darkest, middle, lightest. */ paper: [Lch, Lch, Lch]; set?: Vars }
 
 const alpha = (hex: string, a: number) => hex + Math.round(a * 255).toString(16).padStart(2, "0");
 /** Halfway hues go the short way around. */
 const between = (a: Lch, b: Lch, t: number): string => hexOf(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + ((((b[2] - a[2]) % 360) + 540) % 360 - 180) * t);
 
-function make({ h, c, accent: [al, ac, ah], paper: [p1, p2, p3], set = {} }: Spec): Vars {
-  const g = (l: number, k = 1) => hexOf(l, c * k, h);
+function make({ h, c, shift = 0, accent: [al, ac, ah], paper: [p1, p2, p3], set = {} }: Spec): Vars {
+  const g = (l: number, k = 1) => hexOf(Math.max(0, l + shift), c * k, h);
   const sheets = [between(p1, p2, 0), between(p1, p2, 0.4), between(p1, p2, 0.85), between(p2, p3, 0.3), between(p2, p3, 0.65), between(p2, p3, 1)];
   return {
     "bg-top": g(0.195, 0.6), "bg-bottom": g(0.265, 1.2), panel: g(0.245), "panel-hi": g(0.305, 1.2), line: g(0.385, 1.3), edge: hexOf(0.68, Math.min(0.09, c * 2), h),
@@ -65,16 +65,28 @@ const SETS: [id: string, name: string, vars: Vars][] = [
 
 export type ThemeId = string;
 export const THEMES: readonly { id: ThemeId; name: string }[] = SETS.map(([id, name]) => ({ id, name }));
-const BY_ID = new Map(SETS.map(([id, , vars]) => [id, Object.fromEntries(Object.entries(vars).map(([k, v]) => [`--${k}`, v]))]));
-export const isTheme = (id: unknown): id is ThemeId => typeof id === "string" && BY_ID.has(id);
-export const themeVars = (id: ThemeId): Vars => BY_ID.get(id) ?? BY_ID.get("dusk")!;
+const named = (vars: Vars): Vars => Object.fromEntries(Object.entries(vars).map(([k, v]) => [`--${k}`, v]));
+const BY_ID = new Map(SETS.map(([id, , vars]) => [id, named(vars)]));
+export const isTheme = (id: unknown): id is ThemeId => typeof id === "string" && (id === "custom" || BY_ID.has(id));
+
+/** A theme of your own: a background and a highlight. Everything else is worked out from these two. */
+export interface Custom { ground: string; accent: string }
+export const DEFAULT_CUSTOM: Custom = { ground: "#1f2733", accent: "#7cc4ff" };
+export function customVars({ ground, accent }: Custom): Vars {
+  const [gl, gc, gh] = lchOf(ground), [al, ac, ah] = lchOf(accent);
+  // The background stays dark enough to read on, and the highlight light enough to be seen on it.
+  const shift = Math.min(0.03, Math.max(-0.17, gl - 0.25)), c = Math.min(0.055, gc * 0.6);
+  return named(make({ h: gh, c, shift, accent: [Math.min(0.9, Math.max(0.78, al)), Math.min(0.2, ac), ah],
+    paper: [[0.3 + shift, c, gh], [0.46 + shift, c * 1.1, gh], [0.66, c, gh]] }));
+}
+export const themeVars = (id: ThemeId, custom: Custom = DEFAULT_CUSTOM): Vars => (id === "custom" ? customVars(custom) : BY_ID.get(id) ?? BY_ID.get("graphite")!);
 
 // ---- the desk: its color can be chosen apart from the theme
 
 /** null = like the theme, a theme's id = that theme's desk, "#rrggbb" = your own color. */
 export type DeskChoice = ThemeId | null;
 const SHEETS = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6"];
-const isColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+export const isColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
 export const isDesk = (v: unknown): v is DeskChoice => v === null || isTheme(v) || isColor(v);
 
 function lchOf(hex: string): Lch {
@@ -83,15 +95,24 @@ function lchOf(hex: string): Lch {
   const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, Math.hypot(A, B), (Math.atan2(B, A) * 180) / Math.PI];
 }
-/** The mat's six sheets. A color of your own is spread from dark to light, never so dark that a black keyboard disappears on it. */
-export function deskVars(desk: string): Vars {
-  if (!isColor(desk)) { const v = themeVars(desk); return Object.fromEntries(SHEETS.map((k) => [k, v[k]])); }
+/** The desk's six shades. A color of your own is spread from dark to light, never so dark that a black keyboard disappears on it. */
+export function deskVars(desk: string, custom?: Custom): Vars {
+  if (!isColor(desk)) { const v = themeVars(desk, custom); return Object.fromEntries(SHEETS.map((k) => [k, v[k]])); }
   const [l, c, h] = lchOf(desk), mid = Math.min(0.7, Math.max(0.46, l));
   return Object.fromEntries(SHEETS.map((k, i) => [k, hexOf(mid + [-0.17, -0.09, -0.02, 0.06, 0.13, 0.21][i], c * [0.7, 0.85, 1, 1, 0.9, 0.7][i], h)]));
 }
-export const lookVars = (theme: ThemeId, desk: DeskChoice): Vars => ({ ...themeVars(theme), ...(desk === null ? {} : deskVars(desk)) });
-/** Puts theme and desk on the page. */
-export function applyLook(theme: ThemeId, desk: DeskChoice, on: HTMLElement = document.documentElement) {
-  for (const [k, v] of Object.entries(lookVars(theme, desk))) on.style.setProperty(k, v);
-  on.dataset.theme = theme;
+export const lookVars = (theme: ThemeId, desk: DeskChoice, custom?: Custom): Vars => ({ ...themeVars(theme, custom), ...(desk === null ? {} : deskVars(desk, custom)) });
+
+// ---- the glow under the devices
+
+/** null = the theme's highlight, "#rrggbb" = your own color, "off" = none. */
+export type GlowChoice = string | null;
+export const glowOf = (glow: GlowChoice, accent: string): string | null => (glow === "off" ? null : glow ?? accent);
+
+/** Puts theme, desk and glow on the page. */
+export function applyLook(look: { mat: ThemeId; desk: DeskChoice; custom?: Custom; glow?: GlowChoice }, on: HTMLElement = document.documentElement) {
+  const vars = lookVars(look.mat, look.desk, look.custom), glow = glowOf(look.glow ?? null, vars["--accent"]);
+  for (const [k, v] of Object.entries({ ...vars, "--glow-color": glow ?? "transparent" })) on.style.setProperty(k, v);
+  on.dataset.theme = look.mat;
+  on.toggleAttribute("data-no-glow", glow === null);
 }

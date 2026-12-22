@@ -14,6 +14,6 @@ test("redrawing the same screen after a save does not replay the fade", () => {
 });
 test("each screen is wrapped so the fade has one element to animate", () => {
   const html = render({ webhid: true, view: "home", keyboard: null, mouse: null, fade: true });
-  expect(html.startsWith('<div class="screen fade" data-view="home">')).toBe(true);
-  expect(render({ webhid: true, view: "home", keyboard: null, mouse: null }).startsWith('<div class="screen" data-view="home">')).toBe(true);
+  expect(html.match(/<div class="screen[^>]*>/g)).toEqual(['<div class="screen fade" data-view="home">']);
+  expect(render({ webhid: true, view: "home", keyboard: null, mouse: null }).match(/<div class="screen[^>]*>/g)).toEqual(['<div class="screen" data-view="home">']);
 });

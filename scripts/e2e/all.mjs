@@ -1,4 +1,4 @@
-// Serves dist-e2e and runs both end-to-end scripts against it: npm run e2e
+// Serves dist-e2e and runs the end-to-end scripts against it: npm run e2e
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
@@ -12,7 +12,7 @@ const server = createServer(async (req, res) => {
   catch { res.statusCode = 404; res.end(); }
 }).listen(8765, "127.0.0.1");
 let failed = false;
-for (const script of ["run.mjs", "regressions.mjs", "features.mjs", "../check-background.mjs"]) {
+for (const script of ["run.mjs", "regressions.mjs", "features.mjs", "layout.mjs"]) {
   const code = await new Promise((r) => spawn(process.execPath, [join(import.meta.dirname, script)], { stdio: "inherit" }).on("exit", r));
   failed ||= code !== 0;
 }

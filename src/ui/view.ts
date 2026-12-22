@@ -8,10 +8,10 @@ import { DEBOUNCE_PRESS_MAX, DEBOUNCE_RELEASE_MAX, DPI_MAX, DPI_MIN, FIRE_INTERV
 import type { AnyDevice } from "../core/all-devices.ts";
 import type { GenericControl } from "../core/generic.ts";
 import { shortcutLabel, USB_KEYS } from "../core/usb-keys.ts";
-import { colorPicker, keyboardArt, matArt, mouseArt, mouseStill, type LookRow, type PhotoView } from "./desk.ts";
+import { colorPicker, keyboardArt, mouseArt, mouseStill, thumb, type LookRow, type PhotoView } from "./desk.ts";
 import type { UpdateView } from "../../electron/updater.ts";
 import { settingsScreen, type AppView } from "./settings-view.ts";
-import type { DeskChoice, ThemeId } from "./themes.ts";
+import { DEFAULT_LOOK, type Look } from "./look.ts";
 import { esc, MOUSE_3D, mouseTester, select, slider, stepped, toggle } from "./parts.ts";
 
 export interface KeyboardStatusView {
@@ -46,10 +46,6 @@ export interface OtherView {
   /** Everything it last reported, as its driver gives it. */
   status?: unknown;
 }
-
-/** `mat` is the theme; it kept its name so that saved choices still count. */
-export interface Look { mat: ThemeId; desk: DeskChoice; photos: boolean }
-export const DEFAULT_LOOK: Look = { mat: "dusk", desk: null, photos: true };
 
 export interface HubModel {
   webhid: boolean;
@@ -100,22 +96,47 @@ const BUTTON_LABELS: Record<string, string> = {
   left: "Left button", right: "Right button", middle: "Wheel button", back: "Back side button", forward: "Forward side button",
 };
 
-/** Battery meter; mouse.xyz shows 99% while charging and colours below 20 / 50 %. */
+const shownPercent = (b: LycanBattery) => (b.charging && b.percent === 100 ? 99 : b.percent);
+const BOLT = `<svg class="bolt" viewBox="0 0 12 16"><path d="M7.4.8L1.6 9h3.7l-.9 6.2L10.4 7H6.6z"/></svg>`;
+/** Battery meter; mouse.xyz shows 99% while charging and colours below 20 / 50 %. On the cable it is green with a bolt, however empty. */
 function batteryMeter(b: LycanBattery | null | undefined): string {
   if (!b) return "";
-  const shown = b.charging && b.percent === 100 ? 99 : b.percent;
+  const shown = shownPercent(b);
   const level = shown < 20 ? "low" : shown < 50 ? "mid" : "high";
-  return `<span class="battery" data-battery data-level="${level}"><meter min="0" max="100" low="20" high="50" optimum="100" value="${shown}"></meter><span class="cell" aria-hidden="true"><i style="width:${shown}%"></i></span>
-<span class="battery-text">${shown}%${b.charging ? " · Charging" : ""}</span></span>`;
+  return `<span class="battery" data-battery data-level="${level}"${b.charging ? " data-charging" : ""}><meter min="0" max="100" low="20" high="50" optimum="100" value="${shown}"></meter><span class="cell" aria-hidden="true"><i style="width:${shown}%"></i>${b.charging ? BOLT : ""}</span>
+<span class="battery-text">${shown}%${b.charging ? ", charging" : ""}</span></span>`;
 }
 
-const COG = `<button class="cog" data-action="settings" aria-label="Settings" title="Settings"><svg class="ico" viewBox="0 0 28 28" aria-hidden="true"><path d="M12.2 3.5h3.6l.7 3 2.2.9 2.6-1.6 2.5 2.5-1.6 2.6.9 2.2 3 .7v3.6l-3 .7-.9 2.2 1.6 2.6-2.5 2.5-2.6-1.6-2.2.9-.7 3h-3.6l-.7-3-2.2-.9-2.6 1.6-2.5-2.5 1.6-2.6-.9-2.2-3-.7v-3.6l3-.7.9-2.2-1.6-2.6 2.5-2.5 2.6 1.6 2.2-.9z" transform="translate(0 -1.6)"/><circle cx="14" cy="14" r="4.2"/></svg></button>`;
+const icon = (inner: string) => `<svg class="ico" viewBox="0 0 28 28" aria-hidden="true">${inner}</svg>`;
+const NAV = {
+  home: icon('<rect x="4" y="5" width="20" height="12" rx="2.5"/><path d="M14 17v6M9 23h10"/>'),
+  keyboard: icon('<rect x="3" y="7" width="22" height="14" rx="3"/><path d="M7.5 12h.01M12 12h.01M16.5 12h.01M20.5 12h.01M9.5 16.5h9"/>'),
+  mouse: icon('<rect x="8" y="3" width="12" height="22" rx="6"/><path d="M14 8v4"/>'),
+  settings: icon('<path d="M4 9h12M22 9h2M4 19h2M12 19h12"/><circle cx="19" cy="9" r="3"/><circle cx="9" cy="19" r="3"/>'),
+};
+
+/** Opens and closes the bar. It never moves, so a second press puts back what the first one did. */
+const burger = (m: HubModel) => `<button class="burger" data-action="rail" aria-controls="rail" aria-expanded="${(m.look ?? DEFAULT_LOOK).rail}" aria-label="Menu" title="Menu"><svg class="ico" viewBox="0 0 28 28" aria-hidden="true"><path d="M5 8h18M5 14h18M5 20h18"/></svg></button>`;
+
+/** The bar on the left: every device and the settings, from every screen. */
+function rail(m: HubModel): string {
+  const item = (on: boolean, attrs: string, art: string, name: string, aside = "") =>
+    `<button class="nav" ${attrs}${on ? ` aria-current="page"` : ""}>${art}<span>${esc(name)}</span>${aside ? `<span class="aside">${aside}</span>` : ""}</button>`;
+  const others = (m.others ?? []).map((o) => item(m.view === "other" && m.other?.device.id === o.id, `data-action="open-other" data-id="${esc(o.id)}"`, NAV[o.kind], fullName(o)));
+  const own = [m.keyboard ? item(m.view === "keyboard", `data-action="open-keyboard"`, NAV.keyboard, m.keyboard.name) : "",
+    m.mouse ? item(m.view === "mouse", `data-action="open-mouse"`, NAV.mouse, m.mouse.name, m.mouse.battery ? `${m.mouse.battery.charging ? BOLT : ""}${shownPercent(m.mouse.battery)}%` : "") : ""];
+  const devices = [...own, ...others].join("");
+  return `<nav class="rail" id="rail" aria-label="Peripheral Hub"><span class="brand">Peripheral Hub</span>
+${item(m.view === "home", `data-action="home"`, NAV.home, "Your setup")}
+${devices ? `<span class="rail-head">Devices</span>${devices}` : ""}
+<span class="rail-end">${item(m.view === "settings", `data-action="settings"`, NAV.settings, "Settings")}</span></nav>`;
+}
 
 function settings(m: HubModel): string {
   const photo = (id: string) => m.photos?.[id] ?? null;
   const rows: LookRow[] = [...(m.keyboard ? [{ id: "keyboard", name: m.keyboard.name, photo: photo("keyboard") }] : []), ...(m.mouse ? [{ id: "mouse", name: m.mouse.name, photo: photo("mouse") }] : []),
     ...(m.others ?? []).map((o) => ({ id: o.id, name: fullName(o), photo: photo(o.id) }))];
-  return `${back("Settings", { action: "settings-back", cog: false })}${settingsScreen(m.app ?? null, m.look ?? DEFAULT_LOOK, rows, esc(m.version ?? ""), m.update ?? null)}`;
+  return `${top("Settings")}${settingsScreen(m.app ?? null, m.look ?? DEFAULT_LOOK, rows, esc(m.version ?? ""), m.update ?? null)}`;
 }
 
 function home(m: HubModel): string {
@@ -133,18 +154,19 @@ function home(m: HubModel): string {
       : `<div class="tile empty" data-tile="${slot}"><span class="stage3d">${art}</span><span class="plate"><span class="name">${m.scanning ? "Looking…" : "Not detected"}</span></span></div>`;
   };
   const onDesk = (o: AnyDevice | undefined) => o ? { name: fullName(o) } : null;
+  const facts = (rows: (readonly [string, string] | null)[]) => { const shown = rows.filter((r) => r !== null); return shown.length ? `<dl class="facts">${shown.map(([k, v]) => `<div class="fact"><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : ""; };
   const d = kb?.data, profile = d && d.activeProfile !== null ? d.profileNames[d.activeProfile] ?? `Profile ${d.activeProfile + 1}` : null;
-  const kbFacts = !d ? "" : `<span class="facts">${profile ? `<span class="fact sky">${esc(profile)}</span>` : ""}${d.baseActuationMm !== null ? `<span class="fact teal">${d.baseActuationMm.toFixed(1)} mm actuation</span>` : ""}${d.baseRapidEnabled ? `<span class="fact amber">Rapid Trigger</span>` : ""}</span>`;
+  const kbFacts = !d ? "" : facts([profile ? ["Profile", esc(profile)] : null, d.baseActuationMm !== null ? ["Actuation", `${d.baseActuationMm.toFixed(1)} mm`] : null,
+    d.baseRapidEnabled === null ? null : ["Rapid Trigger", d.baseRapidEnabled ? "On" : "Off"], d.tachyon === null ? null : ["Tachyon", d.tachyon ? "On" : "Off"]]);
   const st = mouse?.state;
-  const msFacts = !st ? "" : `<span class="facts"><span class="fact rose">${st.stages[st.activeStage]?.x ?? "?"} DPI</span>${st.pollingHz ? `<span class="fact sky">${st.pollingHz} Hz</span>` : ""}</span>`;
+  const msFacts = facts([st ? ["DPI", String(st.stages[st.activeStage]?.x ?? "?")] : null, st?.pollingHz ? ["Polling", `${st.pollingHz} Hz`] : null, mouse?.battery ? ["Battery", batteryMeter(mouse.battery)] : null]);
   const others = all.filter((o) => o !== otherKb && o !== otherMouse), photo = (id: string) => m.photos?.[id] ?? null;
-  const otherArt = (o: AnyDevice) => { const p = photo(o.id); return p ? `<span class="thumb-photo"><img src="${esc(p.src)}" alt="" decoding="sync"></span>` : OTHER_ICON[o.kind]; };
-  return `<header><h1>Peripheral Hub</h1>
-${m.webhid ? `<button data-action="rescan">Rescan devices</button>` : ""}${COG}</header>
+  const otherArt = (o: AnyDevice) => { const p = photo(o.id); return p ? thumb(p) : OTHER_ICON[o.kind]; };
+  return `${top("Your setup", { extra: m.webhid ? `<button data-action="rescan">Rescan devices</button>` : "" })}
 ${m.webhid ? "" : `<p class="warn">The hub can't reach USB devices from here. Close this window and start Peripheral Hub.exe.</p>`}
-<main class="tiles desk">${matArt}
+<main class="tiles desk">
 ${otherKb ? tile("keyboard", onDesk(otherKb), keyboardArt(photo(otherKb.id)), "", otherKb) : tile("keyboard", kb, keyboardArt(kb ? photo("keyboard") : null), kbFacts + (update ? `<span class="badge">Firmware update available</span>` : ""))}
-${otherMouse ? tile("mouse", onDesk(otherMouse), mouseStill(photo(otherMouse.id)), "", otherMouse) : tile("mouse", mouse, mouseStill(mouse ? photo("mouse") : null), msFacts + batteryMeter(mouse?.battery))}
+${otherMouse ? tile("mouse", onDesk(otherMouse), mouseStill(photo(otherMouse.id)), "", otherMouse) : tile("mouse", mouse, mouseStill(mouse ? photo("mouse") : null), msFacts)}
 </main>
 ${others.length ? `<section class="others"><h2>Also plugged in</h2><div class="other-list">${others.map((o) => `<button class="other" data-action="open-other" data-id="${esc(o.id)}">${otherArt(o)}<span><b>${esc(fullName(o))}</b><span class="small">${o.kind === "mouse" ? "Mouse" : "Keyboard"}</span></span></button>`).join("")}</div></section>` : ""}
 ${(kb ?? otherKb) && (mouse ?? otherMouse) ? "" : `<p class="hint">The hub finds keyboards and mice of any brand and detects them automatically when you plug one in.</p>`}`;
@@ -196,7 +218,7 @@ function otherSection(m: HubModel): string {
     : o.controls.length === 0 ? `<p>The driver for this ${o.device.kind} can read it but offers no settings to change here.</p>`
     : inGroup(undefined);
   const pic = m.photos?.[o.device.id] ?? null;
-  return `${back(name, { photo: pic })}
+  return `${top(name, { photo: pic })}
 <div class="ms-layout" data-hue="other"><section class="hue-sky" data-group="Settings">
 <h2>Settings</h2>${o.facts.length ? `<p class="facts">${o.facts.map((f) => `<span class="fact sky">${esc(f)}</span>`).join("")}</p>` : ""}${o.note ? `<p class="hint">${esc(o.note)}</p>` : ""}
 ${settings}${o.controls?.length ? `<p class="hint">These settings go through a driver from the open-source OpenMouse project. The hub reads the device again after each change and tells you when it did not keep a value.</p>` : ""}</section>
@@ -204,15 +226,17 @@ ${groups.map((g) => `<section class="${g === "Lighting" ? "hue-mint" : "hue-lila
 <section class="hue-teal"><h2>Test</h2>${o.device.kind === "mouse" ? `<div class="test-row">${MOUSE_3D}${mouseTester(!!m.mouseUi?.tracking)}</div>` : KEY_TESTER}</section></div>`;
 }
 
-function back(title: string, { extra = "", photo, action = "home", cog = true }: { extra?: string; photo?: PhotoView | null; action?: string; cog?: boolean } = {}): string {
-  return `<header><button class="back" data-action="${action}"><svg class="ico" viewBox="0 0 28 28" aria-hidden="true"><path d="M17 6l-8 8 8 8"/></svg>Back</button>${photo ? `<span class="thumb-photo"><img src="${esc(photo.src)}" alt="" decoding="sync"></span>` : ""}<h1>${esc(title)}</h1>${extra}${cog ? COG : ""}</header>`;
+/** Who made it: small, in the corner of every screen, in the theme's color. */
+const BY = `<a class="by" href="https://x.com/kkaprei" target="_blank" rel="noreferrer" title="kaprei on Twitter" aria-label="kaprei on Twitter">@kkaprei</a>`;
+function top(title: string, { extra = "", photo }: { extra?: string; photo?: PhotoView | null } = {}): string {
+  return `<header>${photo ? thumb(photo) : ""}<h1>${esc(title)}</h1>${extra}${BY}</header>`;
 }
 
 function keyboardSection(m: HubModel): string {
   const kb = m.keyboard!;
-  if (kb.loading) return `${back(kb.name)}<p class="hint">Reading the keyboard…</p>`;
+  if (kb.loading) return `${top(kb.name)}<p class="hint">Reading the keyboard…</p>`;
   if (!kb.configurable || !kb.status) {
-    return `${back(kb.name)}<p class="warn">${esc(kb.error ?? "The hub recognised this keyboard, but it can't change this board's settings yet.")}</p>`;
+    return `${top(kb.name)}<p class="warn">${esc(kb.error ?? "The hub recognised this keyboard, but it can't change this board's settings yet.")}</p>`;
   }
   const s = kb.status;
   const state = firmwareStatus(s.firmwareVersion, kb.latestFirmware?.firmware ?? null);
@@ -226,7 +250,7 @@ function keyboardSection(m: HubModel): string {
   const firmware = `<details class="firmware" data-section="firmware"${state === "update-available" ? " data-update" : ""}><summary>Firmware <b>${esc(s.firmwareVersion ?? "unknown")}</b> <span>${short}</span></summary>
 <div><p>Newest in the release notes: <b>${esc(kb.latestFirmware?.firmware ?? "unknown")}</b></p><p>${fwText}</p>
 ${kb.latestFirmware?.url ? `<p class="small">Source: <a href="${esc(kb.latestFirmware.url)}" target="_blank" rel="noreferrer">Wootility ${esc(kb.latestFirmware.wootility)} release notes</a></p>` : ""}</div></details>`;
-  return `${back(kb.name, { extra: firmware, photo: m.photos?.keyboard })}
+  return `${top(kb.name, { extra: firmware, photo: m.photos?.keyboard })}
 ${kb.data ? renderKeyboardSection(kb.data, kb.ui ?? DEFAULT_KEYBOARD_UI) : `<p class="hint">Reading the keyboard…</p>`}`;
 }
 
@@ -254,9 +278,9 @@ function bindingRow(button: string, current: LycanAction | null, locked: boolean
 
 function mouseSection(m: HubModel): string {
   const mouse = m.mouse!, ui = m.mouseUi ?? DEFAULT_MOUSE_UI;
-  if (mouse.loading) return `${back(mouse.name)}<p class="hint">Reading the mouse…</p>`;
+  if (mouse.loading) return `${top(mouse.name)}<p class="hint">Reading the mouse…</p>`;
   if (!mouse.configurable || !mouse.state) {
-    return `${back(mouse.name)}<p class="warn">${esc(mouse.error ?? "The hub recognised this mouse, but it can't change this mouse's settings yet.")}</p>`;
+    return `${top(mouse.name)}<p class="warn">${esc(mouse.error ?? "The hub recognised this mouse, but it can't change this mouse's settings yet.")}</p>`;
   }
   const s = mouse.state;
   const leftCount = s.bindings.filter((b) => b === "left").length;
@@ -272,7 +296,7 @@ ${dpi("dpi", split ? ", side to side (X)" : "", st.x)}${split ? dpi("dpiY", ", u
   }).join("");
   const level = DEBOUNCE_LEVELS.findIndex(([p, r]) => p === s.debounce.press && r === s.debounce.release);
   const diy = ui.diy ?? level < 0;
-  return `${back(mouse.name)}
+  return `${top(mouse.name)}
 <div class="ms-layout"><aside class="ms-stage">${mouseArt(m.photos?.mouse ?? null, /lycan/i.test(mouse.name))}${m.photos?.mouse && (m.photos.mouse.own || !m.photos.mouse.cutout || !/lycan/i.test(mouse.name)) ? PART_LIGHTS : ""}
 ${colorPicker("mouse", m.photos?.mouse)}
 <div class="battery-section">${batteryMeter(mouse.battery) || `<p class="small">Battery level not available.</p>`}</div>${mouseTester(!!ui.tracking)}</aside>
@@ -309,5 +333,5 @@ export function render(m: HubModel): string {
     : m.view === "mouse" && m.mouse ? mouseSection(m)
     : m.view === "other" && m.other ? otherSection(m)
     : home(m);
-  return `<div class="screen${m.fade ? " fade" : ""}" data-view="${m.view}">${body}</div>${m.message ? `<p class="toast${m.message.kind === "error" ? " bad" : ""}" role="${m.message.kind === "error" ? "alert" : "status"}">${esc(m.message.text)}</p>` : ""}`;
+  return `<div class="hub"><div class="frame">${rail(m)}${burger(m)}<div class="scrim" data-action="rail" aria-hidden="true"></div><div class="screen${m.fade ? " fade" : ""}" data-view="${m.view}">${body}</div></div></div>${m.message ? `<p class="toast${m.message.kind === "error" ? " bad" : ""}" role="${m.message.kind === "error" ? "alert" : "status"}">${esc(m.message.text)}</p>` : ""}`;
 }

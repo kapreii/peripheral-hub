@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const key = (m) => `.kb .key[data-matrix="${m}"]`;
 async function scenario(name, query, run, open = "keyboard") {
   if (only && !name.includes(only)) return;
-  const pg = await b.newPage();
+  const own = await b.createBrowserContext(), pg = await own.newPage(); // nothing remembered from the last one
 const rawClick = pg.click.bind(pg);
 // The page may redraw between finding an element and clicking it; find it again, as a person's eye would.
 pg.click = async (sel, o) => { for (let i = 0; ; i++) { try { return await rawClick(sel, o); } catch (e) { if (i > 5 || !/detached|not clickable/.test(e.message)) throw e; } } };
@@ -19,10 +19,13 @@ pg.click = async (sel, o) => { for (let i = 0; ; i++) { try { return await rawCl
   const h = {
     pg, errors,
     tab: (id) => pg.click(`[data-action="kb-tab"][data-tab="${id}"]`),
-    set: (sel, value) => pg.$eval(sel, (el, v) => {
+    // Found and changed in one go: the page may redraw between two calls, and the old element then reaches nobody.
+    set: (sel, value) => pg.evaluate((sel, v) => {
+      const el = document.querySelector(sel);
+      if (!el) throw new Error(`no ${sel}`);
       if (el.type === "checkbox") el.checked = v; else el.value = String(v);
       el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
-    }, value),
+    }, sel, value),
     val: (sel) => pg.$eval(sel, (e) => (e.type === "checkbox" ? e.checked : e.value)).catch(() => null),
     toast: () => pg.$eval(".toast", (t) => t.textContent).catch(() => null),
     async done(ms = 9000) { // the last message is final (not "Saving…") and stays that way
@@ -39,7 +42,7 @@ pg.click = async (sel, o) => { for (let i = 0; ; i++) { try { return await rawCl
     const r = await run(h);
     results.push(`${r.pass && !errors.length ? "PASS" : "FAIL"} ${name} — ${r.detail}${errors.length ? " | page errors: " + errors.join("; ") : ""}`);
   } catch (e) { results.push(`FAIL ${name} — threw: ${e.message}`); }
-  await pg.close();
+  await own.close();
 }
 
 await scenario("overlap: two changes in quick succession both land", "", async ({ pg, set, val }) => {
@@ -263,6 +266,21 @@ await scenario("restore: one click asks, Cancel writes nothing, Yes restores", "
   const after = await pg.$(`${key(0x20)} .bound`);
   return { pass: kept === "F2" && !after, detail: `after cancel ${kept}, after yes ${after ? "still remapped" : "default"}` };
 });
+// A wireless mouse on a cable is a second USB device; its receiver stays plugged in.
+const facts = async (pg) => (await pg.waitForSelector('[data-view="home"]')) && pg.evaluate(() => document.querySelector('[data-view="home"]').textContent.replace(/\s+/g, " "));
+for (const [kind, name, wait] of [["data", "a mouse that moves to its cable keeps working, and says it charges", 2500], ["power", "a cable that only charges leaves the mouse on its receiver", 5000], ["slow", "a cable that needs a moment is asked again", 9000]]) await scenario(`cable: ${name}`, "?receiver", async ({ pg, set, val, done }) => {
+  const press = (a) => pg.evaluate((a) => document.querySelector(`[data-action="${a}"]`).click(), a), sees = async () => (await facts(pg));
+  await press("home"); await sleep(300); await pg.evaluate((k) => window.__cable(k), kind); await sleep(wait);
+  const on = await sees(); await press("open-mouse"); await sleep(300); await set('input[data-edit="spdtLeft"]', true); const said = await done(4000);
+  const by = await pg.evaluate(() => window.__cabled.sent.some((p) => p[0] === 7) ? "cable" : "receiver"), kept = await pg.evaluate(() => window.__mouse.memory[8]);
+  await press("home"); await pg.evaluate(() => window.__cable(null)); await sleep(2500); const off = await sees();
+  return { pass: /charging/i.test(on) && /1600/.test(on) && !/did not answer/.test(on) && /Saved/.test(said) && kept === 1 && by === (kind === "power" ? "receiver" : "cable") && /1600/.test(off) && !/charging|did not answer/i.test(off), detail: `${on.slice(on.indexOf("G-Wolves"), on.indexOf("G-Wolves") + 110)} | ${said} through the ${by} | unplugged: ${off.slice(off.indexOf("G-Wolves"), off.indexOf("G-Wolves") + 80)}` };
+}, "mouse");
+await scenario("cable: starting with the mouse already on its cable", "?receiver", async ({ pg }) => {
+  await pg.evaluate(() => { const press = (a) => document.querySelector(`[data-action="${a}"]`).click(); press("home"); }); await pg.evaluate(() => window.__cable("data")); await sleep(1200);
+  await pg.evaluate(() => { document.querySelector('[data-action="rescan"]').click(); }); await sleep(1500); const t = await facts(pg);
+  return { pass: /1600/.test(t) && /charging/i.test(t), detail: t.slice(t.indexOf("G-Wolves"), t.indexOf("G-Wolves") + 110) };
+}, "mouse");
 await scenario("mouse: flipping both SPDT switches quickly sets both", "", async ({ set, val }) => {
   await set('input[data-edit="spdtLeft"]', true); await set('input[data-edit="spdtRight"]', true); await sleep(2500);
   const r = [await val('input[data-edit="spdtLeft"]'), await val('input[data-edit="spdtRight"]')];
@@ -280,7 +298,7 @@ await scenario("mouse: dragging the DPI slider saves the DPI it shows", "", asyn
 }, "mouse");
 await scenario("mouse: the last Left Click can't be removed, even by quick changes", "", async ({ pg, set }) => {
   await pg.evaluate(() => { [[1, 1], [1, 2], [1, 4], [1, 8], [1, 16]].forEach(([t, p], i) => window.__mouse.memory.set([t, p, 0, (0x55 - t - p) & 255], 96 + i * 4)); });
-  const press = (a) => pg.$eval(`[data-action="${a}"]`, (e) => e.click());
+  const press = (a) => pg.evaluate((a) => document.querySelector(`[data-action="${a}"]`).click(), a);
   await sleep(1500); await press("home"); await press("rescan"); await sleep(1500); await press("open-mouse");
   await set('select[data-button="right"]', "left"); // now two Left Clicks
   await set('select[data-button="left"]', "right"); await set('select[data-button="right"]', "right"); // would leave none

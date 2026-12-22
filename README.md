@@ -50,20 +50,22 @@ The hub finds your devices by itself, also when you plug one in later. Number se
 Laid out like Wootility: tabs on the left, a picture of your keyboard on top (it stays in view while you scroll), and the settings for the tab below it.
 
 - **Selecting keys:** click a key, or press and drag across several. Starting a drag on a selected key removes keys instead.
-- **Live travel:** the Actuation and Rapid Trigger tabs show a switch cut open that follows the key you are pressing, its depth in mm, and a trace of the last four seconds. A key turns amber when the keyboard itself says it has actuated.
+- **Live travel:** the Actuation and Rapid Trigger tabs show a switch cut open, with a spring that closes up as you press, its depth in mm, and a trace of the last four seconds. A key turns amber when the keyboard itself says it has actuated.
 - **Quick selections:** WASD, letters, numbers, modifiers.
 - **Actuation Point:** each key shows its actuation point. Select keys and drag the slider (0.1 to 4.0 mm), use a preset, or set the default for every key. **Tachyon mode** is here too. As in Wootility, it lowers the light to 70 % and the keyboard keeps RGB effects off while it is on.
 - **Rapid Trigger:** per key, on or off, sensitivity, a separate sensitivity for letting go, and continuous mode, plus the profile default. Moving the sensitivity also turns Rapid Trigger on for those keys.
 - **Remap:** main layer and Fn layers 1 to 3. Drag a key from the list onto the keyboard, or click one in the list and then click the key. Changed keys are outlined. **Right-click a key** to put back its original key. Includes "Disable key" and "Restore main layer to default" (asks first). The hub won't let you remove your last Fn key while an Fn layer still has keys on it.
 - **Advanced Keys:** Rappy Snappy, Snappy Tappy (SOCD, with all 5 priority modes), Dynamic Keystroke (4 bindings × 4 press points), Mod Tap (with hold time) and Toggle Key. How often their actions are sent can be slowed down for games that miss short presses. Active ones are listed with a Remove button and marked on the keyboard picture.
 - **RGB Settings:** paint selected keys or the whole keyboard, brightness, and 16 effects with their own options (speed, direction, theme and so on). During Tachyon the brightness stops at 70 %, which you can lift after a warning.
-- **Profiles:** add up to four (a copy of the current one or a clean start), switch, rename, copy to another one, delete, save to a backup file and restore from one. Adding and deleting needs keyboard firmware 2.10 or newer. The timers for dimming the lights, the debounce filter and Num Lock are here too. If you switch profile on the keyboard itself, the hub follows.
+- **Profiles:** add up to four (a copy of the current one or a clean start), switch, rename, copy to another one and delete. Adding and deleting needs keyboard firmware 2.10 or newer.
+- **Saved in the hub:** keep as many profiles as you like in the hub itself, and load any of them back onto the keyboard. You can still save one to a file, to share it or keep it elsewhere. The timers for dimming the lights, the debounce filter and Num Lock are here too. If you switch profile on the keyboard itself, the hub follows.
 - **Saved and running:** the keyboard holds a saved profile and a copy it runs. The hub loads what it saved right away, and says so when the keyboard is doing something else, with one button to put it right.
 - **Firmware check:** compares your firmware with the newest one named in Wooting's public release notes. Install updates with Wootility.
 
 ### G-Wolves Lycan 8K (3955)
 - A picture that lights the button you press, a double-click tester, and a report-rate meter you can switch on
-- Battery level and charging state (refreshes every minute)
+- Works through the receiver, on the cable, and with both plugged in
+- Battery level. While it charges, the battery turns green with a bolt in it
 - Polling rate: 125 to 8000 Hz
 - DPI: 1 to 7 stages from 1 to 40000 DPI, with presets. Axis Sync off sets X and Y apart
 - Buttons: each of the 5 can be a mouse button, DPI or polling switch, scroll, media key or app, rapid fire (time and clicks), a keyboard shortcut you press, or disabled. Left and right SPDT
@@ -81,12 +83,20 @@ Your keyboard and mouse lie on the desk under their own name, whatever the brand
 
 ### Settings (the cog in the corner)
 
-<img src="docs/images/settings.png" width="620" alt="The settings screen with 16 themes">
+<img src="docs/images/settings.png" width="620" alt="The settings screen: text size, heavier letters, no movement, and themes">
 
-- 16 themes for the whole hub, including a pitch black and a high contrast one
-- The desk has its own color: the same as the theme, the desk of any other theme, or a color of your own
+- **Text size** from 80 to 200 %. Everything around the text moves over to make room, so nothing overlaps or gets cut off. Heavier letters and no movement are separate switches
+- **Themes:** 16 of them, including a pitch black and a high contrast one, or your own from two colors. The hub starts in Graphite
+- **Desk and glow** have their own colors: the same as the theme, another theme's, or your own. The glow can be switched off
 - Start with Windows, start in the tray, and keep running in the tray when you close the window. All three are off until you switch them on. "Start with Windows" adds one entry for your user account; if you move the hub's folder, switch it off and on again
+- The sidebar slides away with the button in its corner, and stays the way you left it
 - Device photos: on or off, the mouse's color, or a picture of your own (the mouse itself does not report its color, so it starts on black)
+
+Everything you choose is saved right away in `%appdata%\peripheral-hub`, and stays through restarts and updates.
+
+### Size and memory
+
+The installer lets Windows compress the program's own files, so it takes about 145 MB on the disk instead of 330. Most of that is Chromium, the browser engine that draws the window. An open hub uses about 75 MB of memory in three processes (the program, the window, the graphics). In the tray the window is gone from memory too.
 
 ## What works on real hardware
 

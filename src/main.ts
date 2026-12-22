@@ -11,15 +11,17 @@ import { applyGeneric, bestInterface, genericKeyboard, genericMouse, type Generi
 import { shortcutFromEvent } from "./core/usb-keys.ts";
 import type { LatestFirmware } from "./core/firmware-source.ts";
 import type { PhotoRequest } from "./core/photos.ts";
+import type { SavedProfile } from "../electron/profile-library.ts";
 import type { UpdateView } from "../electron/updater.ts";
 import type { Photo, PhotoQuery } from "../electron/photo-service.ts";
 import { LycanClient } from "./drivers/lycan/client.ts";
+import { reachLycan } from "./drivers/lycan/reach.ts";
 import { REPORT_ID as LYCAN_REPORT, type LycanEdit } from "./drivers/lycan/protocol.ts";
 import { wootingStatusView } from "./drivers/wooting.ts";
 import { brightnessRaw, keyboardData } from "./drivers/wooting/keyboard-data.ts";
 import { RemapService } from "./drivers/wooting/remap.ts";
 import { hubIo, keymapTransport } from "./drivers/wooting/transport.ts";
-import { CMD, importProfile, WootingOps, type GlobalSettings, type ProfileBackup } from "./drivers/wooting/ops.ts";
+import { CMD, importProfile, validBackup, WootingOps, type GlobalSettings, type ProfileBackup } from "./drivers/wooting/ops.ts";
 import { WOOTING_60HE_LAYOUT } from "./drivers/wooting/layout.ts";
 import { analogSource, matrixForCode } from "./live/analog.ts";
 import { LiveKeys } from "./live/live-keys.ts";
@@ -28,14 +30,16 @@ import { LiveStream } from "./live/stream.ts";
 import { editFromControl } from "./ui/controls.ts";
 import { akcRequest, dragSelection, hexToRgb565, pointsBetween, QUICK_SELECTIONS, rapidEdit, restoreCode, toggleSelection, type Point } from "./ui/keyboard-actions.ts";
 import { preparePhoto } from "./ui/cutout.ts";
+import { fitPhotos, forgetPhoto } from "./ui/fit.ts";
 import { compareVersions } from "./core/firmware.ts";
 import { DEFAULT_KEYBOARD_UI, lightLimit, SELECTING_TABS, type AkcKind, type KbTab, type KeyboardUi } from "./ui/keyboard-view.ts";
 import { capture, PendingEdits, restore } from "./ui/preserve.ts";
 import type { AppView } from "./ui/settings-view.ts";
 import { syncPair } from "./ui/sync.ts";
-import { applyLook, isDesk, isTheme, themeVars, type DeskChoice, type ThemeId } from "./ui/themes.ts";
+import { applyLook, themeVars, type Custom } from "./ui/themes.ts";
+import { lookFrom, TEXT_MAX, TEXT_MIN, type Look } from "./ui/look.ts";
 import { fadeFor } from "./ui/transition.ts";
-import { DEFAULT_LOOK, DEFAULT_MOUSE_UI, render, type HubModel, type OtherView } from "./ui/view.ts";
+import { DEFAULT_MOUSE_UI, render, type HubModel, type OtherView } from "./ui/view.ts";
 
 const root = document.getElementById("app")!;
 const model: HubModel = { webhid: "hid" in navigator, view: "home", keyboard: null, mouse: null, message: null, scanning: true, app: null, version: pkg.version };
@@ -43,8 +47,17 @@ let keyboardClient: WootingHidClient | null = null;
 let keyboardHandle: HIDDevice | null = null;
 let mouseClient: LycanClient | null = null;
 let mouseHandle: HIDDevice | null = null;
+/** One client per interface, for good: two on the same one would take each other's replies. */
+const lycans = new WeakMap<HIDDevice, LycanClient>();
+function lycanFor(device: HIDDevice): LycanClient {
+  let client = lycans.get(device);
+  if (!client) { instrumentHid(device, diag, (id) => id === LYCAN_REPORT); lycans.set(device, client = new LycanClient(device)); }
+  return client;
+}
 let latestFirmware: LatestFirmware | null = null;
 const kbUi: KeyboardUi = { ...DEFAULT_KEYBOARD_UI };
+/** The keyboard opens on the tab it was closed on. */
+const isTab = (t: string | null): t is KbTab => ["actuation", "rapid", "remap", "advanced", "rgb", "profiles", "gamepad"].includes(t ?? "");
 const ALL_MATRIX = WOOTING_60HE_LAYOUT.flat().map((k) => k.matrix);
 const diag = new DiagLog();
 let keyboardOps: WootingOps | null = null;
@@ -53,6 +66,10 @@ let keyboardOps: WootingOps | null = null;
 declare global {
   interface Window {
     hub?: {
+      /** Keyboard profiles kept in the hub. */
+      profiles?: { list(): Promise<SavedProfile[]>; get(id: string): Promise<unknown>; save(profile: unknown, over?: string): Promise<SavedProfile[]>; remove(id: string): Promise<SavedProfile[]> };
+      /** What the program's settings file holds about the look; read before the page starts. */
+      look?: unknown;
       latestWootingFirmware(): Promise<LatestFirmware>;
       /** Every HID interface Windows knows, any brand. */
       listDevices?(): Promise<RawHid[]>;
@@ -62,7 +79,7 @@ declare global {
       setPhoto?(q: PhotoRequest, data: string | null): Promise<boolean>;
       /** Starting, closing and the tray. Saving answers with what is true afterwards. */
       settings?(): Promise<AppView>;
-      saveSettings?(change: Partial<AppView> & { ground?: string }): Promise<AppView>;
+      saveSettings?(change: Partial<AppView> & { ground?: string; look?: Look }): Promise<AppView>;
       checkUpdate?(): Promise<UpdateView>;
       /** Answers with what went wrong, or null when the installer runs and the hub is about to close. */
       installUpdate?(): Promise<string | null>;
@@ -127,6 +144,7 @@ function draw() {
   pendingKeyboard.apply(root, selectionKey());
   pendingMouse.apply(root, "");
   root.classList.toggle("digital", !live.analog);
+  fitPhotos(root);
   painter.attach();
   followPointer(painter.watchesPointer);
   if (!sameView) void followKeys();
@@ -223,28 +241,54 @@ async function loadFirmware() {
 
 // ---- how the hub looks: the theme and the photos. Remembered on this computer only.
 
-interface Remembered { mat: ThemeId; desk: DeskChoice; photos: boolean; colors: Record<string, string> }
-const remembered: Remembered = (() => {
-  const look: Remembered = { ...DEFAULT_LOOK, colors: {} };
-  try {
-    const kept = JSON.parse(localStorage.getItem("look") ?? "{}");
-    if (isTheme(kept.mat)) look.mat = kept.mat;
-    if (isDesk(kept.desk)) look.desk = kept.desk;
-    if (typeof kept.photos === "boolean") look.photos = kept.photos;
-    if (kept.v === 2 && kept.colors && typeof kept.colors === "object") look.colors = kept.colors;
-  } catch { /* first start */ }
-  return look;
-})();
+const kept = (): unknown => {
+  if (window.hub?.look) return window.hub.look; // the program's own file, next to its other settings
+  try { return JSON.parse(localStorage.getItem("look") ?? "null"); } catch { return null; } // where it was before 0.11
+};
+const remembered: Look = lookFrom(kept());
+/** Saved with the program's other settings, so an update or a crash can't lose it. */
 function remember() {
-  try { localStorage.setItem("look", JSON.stringify({ v: 2, ...remembered })); } catch { /* it then lasts until the hub closes */ }
+  void window.hub?.saveSettings?.({ look: remembered, ground: themeVars(remembered.mat, remembered.custom)["--bg-top"] })?.catch(() => {});
+  try { localStorage.setItem("look", JSON.stringify(remembered)); } catch { /* the file is what counts */ }
   showLook();
 }
-function showLook() {
-  model.look = remembered;
-  applyLook(remembered.mat, remembered.desk);
+function showLook(look: Look = remembered) {
+  model.look = look;
+  applyLook(look);
+  const html = document.documentElement;
+  html.toggleAttribute("data-rail-closed", !look.rail);
+  html.style.setProperty("--text-size", String(look.textSize / 100));
+  html.toggleAttribute("data-bold", look.bold);
+  html.toggleAttribute("data-calm", look.calm);
 }
 showLook();
+if (isTab(remembered.tab)) kbUi.tab = remembered.tab;
 model.photos = {};
+
+// ---- the bar on the left
+
+/** In a narrow window the bar lies over the page instead of beside it, and closes by itself after a choice. */
+const railFloats = () => { const s = root.querySelector(".scrim"); return !!s && getComputedStyle(s).display !== "none"; }; // only a narrow window has one
+const SLIDE = { duration: 280, easing: "cubic-bezier(.2, .8, .25, 1)" };
+const still = () => remembered.calm || matchMedia("(prefers-reduced-motion: reduce)").matches;
+function toggleRail(open?: boolean) {
+  const html = document.documentElement, bar = root.querySelector<HTMLElement>(".rail"), page = root.querySelector<HTMLElement>(".screen");
+  if (!bar || !page) return;
+  const floats = railFloats(), was = floats ? html.hasAttribute("data-drawer") : remembered.rail, next = open ?? !was;
+  if (next === was) return;
+  const wide = bar.offsetWidth || 0;
+  if (floats) html.toggleAttribute("data-drawer", next);
+  else { remembered.rail = next; remember(); fitPhotos(root); }
+  root.querySelector(".burger")?.setAttribute("aria-expanded", String(next));
+  if (still()) return;
+  // The page takes its new place at once and slides there from the old one, so nothing is laid out on every frame.
+  const w = wide || bar.offsetWidth;
+  bar.animate([{ transform: next ? `translateX(${-w}px)` : "none", visibility: "visible" }, { transform: next ? "none" : `translateX(${-w}px)`, visibility: "visible" }], SLIDE);
+  if (floats) root.querySelector(".scrim")?.animate([{ opacity: next ? 0 : 1, visibility: "visible" }, { opacity: next ? 1 : 0, visibility: "visible" }], SLIDE);
+  else page.animate([{ transform: `translateX(${next ? -w : w}px)` }, { transform: "none" }], SLIDE);
+}
+const closeDrawer = () => { if (document.documentElement.hasAttribute("data-drawer")) toggleRail(false); };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 
 /** What to look for, by "keyboard", "mouse" or another device's id. */
 function photoRequest(id: string): PhotoRequest | null {
@@ -268,7 +312,7 @@ async function loadPhoto(id: string, again = false) {
   if (!old && !ready) return;
   model.photos![id] = found && ready ? { ...ready, site: found.site, colors: found.colors, color: found.color, own: found.own } : undefined;
   draw();
-  if (old) setTimeout(() => URL.revokeObjectURL(old.src), 1000);
+  if (old) setTimeout(() => { forgetPhoto(old.src); URL.revokeObjectURL(old.src); }, 1000);
 }
 function loadPhotos() {
   for (const id of ["keyboard", "mouse", ...(model.others ?? []).map((o) => o.id)]) void loadPhoto(id);
@@ -282,9 +326,10 @@ function chooseOwnPhoto(id: string) {
     const url = URL.createObjectURL(file);
     try {
       const img = new Image(); img.src = url; await img.decode();
-      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+      const scale = Math.min(1, 3200 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
       c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
-      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      const g = c.getContext("2d")!;
+      g.imageSmoothingQuality = "high"; g.drawImage(img, 0, 0, c.width, c.height);
       if (!await window.hub?.setPhoto?.(q, c.toDataURL("image/webp", 0.92))) throw 0;
       await loadPhoto(id, true);
     } catch { problem("The hub can't open that picture. Use a PNG, JPEG or WebP file."); }
@@ -333,24 +378,24 @@ function sleeps(yes: boolean) { mouseAsleep = yes; listen(window, "pointermove",
 async function refreshMouse(found: Found["mouse"]) {
   sleeps(false);
   if (!found) { model.mouse = null; mouseClient = null; mouseHandle = null; return draw(); }
-  const { identity, handle } = found;
-  const known = mouseHandle === handle && model.mouse?.configurable ? model.mouse : null;
+  const { identity, handle, ways } = found;
+  // Plugging in its cable makes the same mouse show up as another device, so what is known about it stays.
+  const known = model.mouse?.configurable ? model.mouse : null;
   model.mouse = known ?? { name: `${identity.brand} ${identity.model}`, configurable: false, loading: true, error: null, state: null, battery: null };
   const mouse = model.mouse;
   draw();
   if (!handle) mouse.error = "The mouse's settings interface is not available. Unplug the receiver and plug it back in.";
   else {
     try {
-      if (!mouseClient || mouseHandle !== handle) { instrumentHid(handle, diag, (id) => id === LYCAN_REPORT); mouseClient = new LycanClient(handle); }
-      mouseHandle = handle;
-      await mouseClient.open();
+      const reached = await reachLycan(ways, lycanFor);
+      mouseClient = reached.client; mouseHandle = reached.device;
       const id = await mouseClient.identify();
       if (id.supported) {
         mouse.name = "G-Wolves Lycan 8K";
         mouse.state = await mouseClient.readState();
         mouse.battery = await mouseClient.readBattery().catch(() => null);
         mouse.configurable = true; mouse.error = null;
-      } else mouse.error = `This G-Wolves mouse reports model ${id.modelId}. The hub only changes settings on the Lycan 8K-3955 (model 06) for now.`;
+      } else { mouse.configurable = false; mouse.state = null; mouse.error = `This G-Wolves mouse reports model ${id.modelId}. The hub only changes settings on the Lycan 8K-3955 (model 06) for now.`; }
     } catch (e) {
       diag.add("error", `mouse: ${(e as Error).message}`);
       sleeps(true);
@@ -466,7 +511,11 @@ async function writeOther(id: string, value: string, checked: boolean) {
     } catch (e) { diag.add("error", `other device ${id}: ${(e as Error).message}`); await readOther(o).catch(() => {}); problem((e as Error).message); }
   });
 }
-window.hub?.onDevicesChanged?.(() => refreshSoon());
+window.hub?.onDevicesChanged?.(() => {
+  refreshSoon();
+  // A mouse that was put on its cable, or taken off it, needs a few seconds until it answers there and says that it charges.
+  for (const ms of [1500, 5000]) setTimeout(() => { if (mouseAsleep) wakeMouse(true); else void refreshBattery(true); }, ms);
+});
 
 let pending: ReturnType<typeof setTimeout> | null = null;
 function refreshSoon() {
@@ -475,8 +524,8 @@ function refreshSoon() {
 }
 
 let wokeAt = 0;
-function wakeMouse() {
-  if (!mouseAsleep || mouseQueue.busy || Date.now() - wokeAt < 3000) return;
+function wakeMouse(now: unknown = false) {
+  if (!mouseAsleep || mouseQueue.busy || (now !== true && Date.now() - wokeAt < 3000)) return;
   wokeAt = Date.now();
   void mouseQueue.add("refresh", () => refreshMouse(lastFound.mouse));
 }
@@ -598,8 +647,6 @@ function rapidForm() {
   };
 }
 
-/** The screen the cog was pressed on. */
-let settingsFrom: HubModel["view"] = "home";
 
 root.addEventListener("click", async (e) => {
   const target = (e.target as HTMLElement).closest("[data-action]") as HTMLElement | null;
@@ -610,16 +657,18 @@ root.addEventListener("click", async (e) => {
   if (action !== "remap-restore") kbUi.confirmRestore = false;
   const confirmed = kbUi.confirmImport;
   kbUi.confirmCopy = null; kbUi.confirmImport = null; kbUi.confirmLight = false; kbUi.confirmDelete = false;
+  kbUi.confirmSave = null; kbUi.confirmLoad = null; kbUi.confirmForget = null;
   const d = target.dataset;
+  if (target.classList.contains("nav")) closeDrawer();
   switch (action) {
     case "rescan": await refresh(); break;
     case "theme":
       remembered.mat = d.theme!; remember(); draw();
-      void window.hub?.saveSettings?.({ ground: themeVars(d.theme!)["--bg-top"] });
       break;
+    case "glow": remembered.glow = d.glow || null; remember(); draw(); break;
+    case "rail": toggleRail(); break;
     case "desk": remembered.desk = d.desk || null; remember(); draw(); break;
     case "settings":
-      if (model.view !== "settings") settingsFrom = model.view;
       model.view = "settings"; mouseUi.capturing = null; draw();
       model.app = await window.hub?.settings?.().catch(() => null) ?? model.app; // Windows may have changed its mind meanwhile
       if (model.view === "settings") draw();
@@ -638,10 +687,6 @@ root.addEventListener("click", async (e) => {
       if (wrong) { model.update = { state: "error", error: wrong }; draw(); }
       break;
     }
-    case "settings-back":
-      model.view = settingsFrom === "keyboard" && !model.keyboard || settingsFrom === "mouse" && !model.mouse ? "home" : settingsFrom;
-      draw();
-      break;
     case "own-photo": chooseOwnPhoto(d.id!); break;
     case "own-photo-clear": {
       const q = photoRequest(d.id!);
@@ -701,7 +746,7 @@ root.addEventListener("click", async (e) => {
       await keyboardWrite("profile-delete", "Deleting the profile", (ops) => ops.removeProfile(slot), false);
       break;
     }
-    case "kb-tab": kbUi.tab = d.tab as KbTab; kbUi.picked = null; kbUi.enter = true; draw(); kbUi.enter = false; break;
+    case "kb-tab": kbUi.tab = d.tab as KbTab; kbUi.picked = null; kbUi.enter = true; remembered.tab = kbUi.tab; remember(); draw(); kbUi.enter = false; break;
     case "kb-layer": kbUi.layer = Number(d.layer); draw(); break;
     case "select-all": kbUi.selection = [...ALL_MATRIX]; draw(); break;
     case "clear-selection": kbUi.selection = []; draw(); break;
@@ -718,6 +763,7 @@ root.addEventListener("click", async (e) => {
       break;
     }
     case "paint": await paint(d.color!); break;
+    case "keep-running": await keyboardWrite("use-saved", "Saving what the keyboard runs", (ops) => ops.keepRunning()); break;
     case "use-saved": await keyboardWrite("use-saved", "Loading the saved settings", (ops) => ops.useSaved()); break;
     case "lights-on": {
       const data = model.keyboard?.data;
@@ -740,13 +786,28 @@ root.addEventListener("click", async (e) => {
       await keyboardWrite("copy", "Copying the profile", async (ops) => importProfile(ops.forProfile(slot), await ops.exportProfile(activeName())));
       break;
     }
-    case "profile-export": {
-      const name = activeName();
-      let text = "";
-      const read = await keyboardWrite("export", "Reading the profile", async (ops) => { text = JSON.stringify(await ops.exportProfile(name), null, 1); }, false);
-      if (read) { saveFile(`${name.replace(/[^\p{L}\p{N} _-]/gu, "") || "Profile"} - keyboard backup.json`, text); note("Backup ready.", 4000); }
+    case "profile-export": { const file = await readProfile(); if (file) saveProfileFile(file); break; }
+    case "profile-save": {
+      const same = kbUi.saved?.find((p) => p.name === activeName());
+      if (same) { kbUi.confirmSave = same.id; draw(); } else await saveToHub();
       break;
     }
+    case "profile-save-new": await saveToHub(); break;
+    case "profile-save-over": await saveToHub(d.id); break;
+    case "saved-load-ask": kbUi.confirmLoad = d.id!; draw(); break;
+    case "saved-load": {
+      const file = await savedProfile(d.id!);
+      if (file) await keyboardWrite("saved-load", `Loading "${file.name}"`, async (ops) => { await importProfile(ops, file); await ops.rename(file.name); });
+      break;
+    }
+    case "saved-add": {
+      const file = await savedProfile(d.id!);
+      if (file) await keyboardWrite("profile-create", `Adding "${file.name}"`, async (ops) => ops.activate(await ops.addProfile(file.name, file)), false);
+      break;
+    }
+    case "saved-file": { const file = await savedProfile(d.id!); if (file) saveProfileFile(file); break; }
+    case "saved-delete-ask": kbUi.confirmForget = d.id!; draw(); break;
+    case "saved-delete": kbUi.saved = await window.hub!.profiles!.remove(d.id!).catch(() => kbUi.saved ?? []); note("Deleted from the hub.", 4000); draw(); break;
     case "profile-import": chooseBackup(); break;
     case "profile-import-yes": {
       const file = chosenBackup;
@@ -833,9 +894,15 @@ root.addEventListener("drop", async (e) => {
 });
 
 // While dragging a slider: move the partner box and the fill, but do not touch the device.
+/** What each color box in Settings changes. */
+const COLOR_BOXES: Record<string, (color: string) => Partial<Look>> = {
+  deskColor: (desk) => ({ desk }), glowColor: (glow) => ({ glow }),
+  customGround: (ground) => ({ mat: "custom", custom: { ...remembered.custom, ground } }), customAccent: (accent) => ({ mat: "custom", custom: { ...remembered.custom, accent } }),
+};
 root.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
-  if (el.dataset.edit === "deskColor") return applyLook(remembered.mat, el.value); // shown at once, kept when the color box closes
+  // Colors are shown at once, and kept when the color box closes.
+  if (el.dataset.edit && el.dataset.edit in COLOR_BOXES) return applyLook({ ...remembered, ...COLOR_BOXES[el.dataset.edit](el.value) });
   if (el.type === "number" || el.type === "text") el.dataset.typing = "1";
   if (el.dataset.pair) syncPair(root, el);
   if (el.dataset.newProfile !== undefined) kbUi.newName = el.value;
@@ -905,7 +972,11 @@ root.addEventListener("change", async (e) => {
       remember();
       if (checked) { photoAsked.clear(); loadPhotos(); } else { photoAsked.clear(); model.photos = {}; draw(); }
       return;
-    case "deskColor": remembered.desk = el.value; remember(); return draw();
+    case "deskColor": case "glowColor": case "customGround": case "customAccent": Object.assign(remembered, COLOR_BOXES[edit](el.value)); remember(); return draw();
+    case "textSize":
+      if (!(value >= TEXT_MIN && value <= TEXT_MAX)) return void problem(`The text size must be ${TEXT_MIN} to ${TEXT_MAX} %.`);
+      remembered.textSize = lookFrom({ textSize: value }).textSize; remember(); return draw();
+    case "bold": case "calm": remembered[edit] = checked; remember(); return draw();
     case "diy": mouseUi.diy = checked; return draw();
     case "openAtLogin": case "startHidden": case "closeToTray":
       try { model.app = await window.hub!.saveSettings!({ [edit]: checked }); } catch { problem("Windows did not accept that. Nothing was changed."); }
@@ -929,7 +1000,7 @@ function diagnosticsText() {
   return diag.toText([
     `Peripheral Hub ${pkg.version}`,
     `Keyboard: ${kb?.name ?? "none"}, firmware ${kb?.status?.firmwareVersion ?? "?"}, active profile slot ${kb?.data?.activeProfile ?? "?"} (0-based)`,
-    `Mouse: ${model.mouse?.name ?? "none"}`,
+    `Mouse: ${model.mouse?.name ?? "none"}${mouseHandle ? `, through ${mouseHandle.productId === 0x3854 ? "its receiver" : "its cable"}` : ""}${(lastFound.mouse?.ways.length ?? 0) > 1 ? " (both are plugged in)" : ""}`,
   ]);
 }
 root.addEventListener("toggle", (e) => {
@@ -1033,6 +1104,31 @@ window.addEventListener("click", (e) => {
   if (e.detail > 0 && (document.activeElement as HTMLElement | null)?.matches("button, input[type=range], input[type=checkbox], input[type=radio]")) (document.activeElement as HTMLElement).blur();
 });
 
+/** The profile the keyboard is on, complete. Null when it could not be read; the reason is on screen then. */
+async function readProfile(): Promise<ProfileBackup | null> {
+  const name = activeName();
+  let file: ProfileBackup | null = null;
+  return (await keyboardWrite("export", "Reading the profile", async (ops) => { file = await ops.exportProfile(name); }, false)) ? file : null;
+}
+async function saveToHub(over?: string) {
+  const file = await readProfile();
+  if (!file || !window.hub?.profiles) return;
+  try { kbUi.saved = await window.hub.profiles.save(file, over); say(`"${file.name}" is saved in the hub.`); } catch (e) { problem((e as Error).message.replace(/^.*Error: /, "")); }
+}
+async function savedProfile(id: string): Promise<ProfileBackup | null> {
+  const file = await window.hub?.profiles?.get(id).catch(() => null) as ProfileBackup | null;
+  if (!file || !validBackup(file)) { problem("That saved profile is damaged and can't be used. The keyboard was not changed."); return null; }
+  return file;
+}
+function saveProfileFile(file: ProfileBackup) {
+  saveFile(`${file.name.replace(/[^\p{L}\p{N} _-]/gu, "") || "Profile"} - keyboard profile.json`, JSON.stringify(file, null, 1));
+  note("The file is ready.", 4000);
+}
+void window.hub?.profiles?.list().then((saved) => { kbUi.saved = saved; if (model.view === "keyboard") draw(); }).catch(() => {});
+
+let resized: ReturnType<typeof setTimeout> | undefined;
+window.addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => fitPhotos(root), 150); });
+
 window.addEventListener("pointerup", endPress);
 window.addEventListener("pointercancel", endPress);
 window.addEventListener("blur", endPress);
@@ -1063,8 +1159,9 @@ setInterval(followProfile, 1500);
 
 // The battery level: read again every minute, but only while someone can see it.
 let batteryAt = Date.now();
-async function refreshBattery() {
-  if (document.hidden || (model.view !== "home" && model.view !== "mouse") || Date.now() - batteryAt < 55_000 || !mouseClient || !model.mouse?.configurable) return;
+async function refreshBattery(now = false) {
+  if (document.hidden || (!now && Date.now() - batteryAt < (model.mouse?.battery?.charging ? 20_000 : 55_000)) || !mouseClient || !model.mouse?.configurable) return;
+  if (mouseQueue.busy) return; // a refresh reads it too, and would have to wait for a mouse that doesn't answer
   batteryAt = Date.now();
   const battery = await mouseClient.readBattery().catch(() => null);
   if (battery && JSON.stringify(battery) !== JSON.stringify(model.mouse.battery)) {
@@ -1072,7 +1169,7 @@ async function refreshBattery() {
     draw();
   }
 }
-setInterval(refreshBattery, 60_000);
+setInterval(() => void refreshBattery(), 20_000);
 
 // Minimized: the key stream closes. Behind other windows the light previews hold still; in front again they go on.
 window.addEventListener("focus", painter.stepEffect);

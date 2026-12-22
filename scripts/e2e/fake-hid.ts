@@ -10,9 +10,8 @@ import { FakeLycan } from "../../test/fixtures/fake-lycan.ts";
 /** Scenario switches from the page address: ?pid=1400 (another board), ?mouse=asleep. */
 const query = new URLSearchParams(location.search);
 
-// Wired Lycan 8K-3955 with a working settings memory (see test/fixtures/fake-lycan.ts).
-const mouse = new FakeLycan() as FakeLycan & { productId: number };
-Object.defineProperty(mouse, "productId", { value: 0x4719 });
+// Lycan 8K-3955 with a working settings memory (see test/fixtures/fake-lycan.ts), on its cable or with ?receiver wireless.
+const mouse = new FakeLycan(query.has("receiver") ? 0x3854 : 0x4719);
 mouse.collections = [{ usagePage: 0xff02, usage: 1, featureReports: [], inputReports: [{ reportId: 8, items: [{ reportSize: 8, reportCount: 16 }] }], outputReports: [{ reportId: 8, items: [{ reportSize: 8, reportCount: 16 }] }], children: [] }] as never;
 const M = mouse.memory;
 M[0] = 1; M[2] = 3; M[4] = 1; M[10] = 3; M[173] = 9; M[169] = 3; M[229] = 10; M[227] = 30; // 1000 Hz, 3 DPI stages, 2nd active, 1.2 mm lift-off, sleep 90 s
@@ -20,6 +19,17 @@ M[0] = 1; M[2] = 3; M[4] = 1; M[10] = 3; M[173] = 9; M[169] = 3; M[229] = 10; M[
 [1, 2, 4, 8, 16].forEach((p, i) => M.set([1, p, 0, (0x54 - p) & 255], 96 + i * 4)); // left, right, wheel, back, forward
 mouse.silent = query.get("mouse") === "asleep";
 (window as unknown as { __mouse: FakeLycan }).__mouse = mouse;
+/** Puts the wireless mouse on a cable: "data" takes it over, "power" only charges, "slow" takes over after a while. */
+let cable: FakeLycan | null = null;
+(window as unknown as { __cable: (kind: "data" | "power" | "slow" | null, late?: boolean) => void }).__cable = (kind) => {
+  mouse.battery = { ...mouse.battery, charging: kind !== null }; mouse.mouseGone = kind === "data" || kind === "slow";
+  cable = kind && new FakeLycan(0x4719);
+  if (cable) { cable.memory = mouse.memory; cable.collections = mouse.collections; cable.battery = mouse.battery; cable.silent = kind !== "data"; }
+  if (kind === "slow") { const c = cable!; setTimeout(() => { c.silent = false; }, 2500); }
+  (window as unknown as { __cabled: FakeLycan | null }).__cabled = cable;
+  plugEvents[kind ? "connect" : "disconnect"]?.(); devicesChanged();
+};
+let devicesChanged = () => {};
 
 const board = new FakeWooting();
 board.active = 1;
@@ -129,6 +139,7 @@ window.hub = {
   checkUpdate: async () => { await new Promise((r) => setTimeout(r, 60)); return query.has("update") ? { state: "available", version: "9.9.9", notes: "- Something new" } : { state: "current" }; },
   installUpdate: async () => { for (const p of [10, 60, 100]) { progress(p); await new Promise((r) => setTimeout(r, 60)); } return "The download arrived damaged, so it was not started. Try again."; },
   onUpdateProgress: (run) => { progress = run; },
+  onDevicesChanged: (run) => { devicesChanged = run; },
   onFinish: (run) => { Object.assign(window, { __finish: run }); },
   photo: async (q) => {
     photoCalls.push({ name: q.name, color: q.color });
@@ -141,6 +152,9 @@ window.hub = {
     return null;
   },
   setPhoto: async (q, data) => { if (data) own.set(q.name, data); else own.delete(q.name); return true; },
+  profiles: (() => { let all: { id: string; name: string; savedAt: number; profile: { name: string } }[] = []; const list = () => all.map(({ profile: _, ...p }) => p).reverse();
+    return { list: async () => list(), get: async (id: string) => all.find((p) => p.id === id)?.profile ?? null, remove: async (id: string) => { all = all.filter((p) => p.id !== id); return list(); },
+      save: async (profile: unknown, over?: string) => { const p = JSON.parse(JSON.stringify(profile)) as { name: string }, e = { id: over ?? `s${all.length}${Date.now()}`, name: p.name, savedAt: Date.now(), profile: p }; all = [...all.filter((x) => x.id !== over), e]; return list(); } }; })(),
   latestWootingFirmware: async () => ({ firmware: "2.14.0", wootility: "5.4.2", url: "https://wooting.io/wootility/changelogs/5.4.2", error: null }) as never,
   listDevices: async () => query.has("only") ? [] : [
     hidInterface(0x31e3, 0x1310, 6, "Wooting", "Wooting 60HE (ARM)"), hidInterface(0x33e4, 0x4719, 2, "G-Wolves", "Lycan"),
@@ -151,7 +165,7 @@ window.hub = {
 Object.defineProperty(navigator, "hid", {
   configurable: true,
   value: {
-    getDevices: async () => (query.has("brands") ? [] : plugged ? (query.has("digital") ? [device, mouse] : [analog, device, mouse]) : [mouse]),
+    getDevices: async () => (query.has("brands") ? [] : plugged ? (query.has("digital") ? [device, mouse] : [analog, device, mouse]) : [mouse]).concat(cable ? [cable] as never : []),
     addEventListener(type: string, fn: () => void) { plugEvents[type] = fn; },
     requestDevice: async () => [device],
   },

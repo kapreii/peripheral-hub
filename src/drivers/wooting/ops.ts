@@ -156,10 +156,11 @@ export class WootingOps {
    * Adds a profile behind the others and fills it completely, as Wootility does: an empty slot has no keys at all.
    * Everything is read before the slot is made, and a slot that can't be filled is removed again.
    */
-  async addProfile(name: string, start: "copy" | "clean"): Promise<number> {
+  async addProfile(name: string, start: "copy" | "clean" | ProfileBackup): Promise<number> {
+    if (typeof start === "object" && !validBackup(start)) throw new Error(NOT_A_BACKUP);
     const label = profileName(name), slot = await this.slots();
     if (slot >= MAX_PROFILES) throw new Error(`The keyboard holds up to ${MAX_PROFILES} profiles. Delete one first.`);
-    const own = (await this.exportProfile(name)).blocks, meta = await this.body(CMD.metadata);
+    const own = typeof start === "object" ? start.blocks : (await this.exportProfile(name)).blocks, meta = await this.body(CMD.metadata);
     if (!hasKeys(own.layers[0])) throw new Error("The keys of this profile could not be read, so nothing was copied.");
     if (!(await this.accepted(CMD.addProfile, slot)) || (await this.profileCount()) !== slot + 1) throw new Error("The keyboard did not add a profile. Nothing was changed.");
     try {
@@ -215,6 +216,18 @@ export class WootingOps {
     const now = light(await running(CMD.rgbCore)), saved = light(await this.body(CMD.rgbCore).catch(() => null));
     const same = BASE_FIELDS.every((f) => (getVarint(runs, f) ?? 0) === (getVarint(kbase, f) ?? 0)) && (tachyon || now === null || saved === null || now === saved);
     return same ? null : { tachyon, brightness: now === null ? null : Math.round((now / 255) * 100) };
+  }
+
+  /** The other way around: saves what the keyboard is running, such as a brightness set with its own keys. */
+  async keepRunning() {
+    const running = async (command: number) => { const r = await this.io.query(command, RUNNING); return r && wootingReplyOk(r) ? decodeWootingReplyBody(r, command, { multiReport: true }) : null; };
+    const base = getBytes((await running(CMD.base)) ?? new Uint8Array(), 1), light = getBytes((await running(CMD.rgbCore)) ?? new Uint8Array(), 1);
+    if (!base) throw new Error("The keyboard did not say what it is running.");
+    const { body, kbase } = await this.readBase();
+    let next = kbase;
+    for (const f of BASE_FIELDS) { const v = getVarint(base, f) ?? 0; if (v !== (getVarint(next, f) ?? 0)) next = setVarint(next, f, v); }
+    if (next !== kbase) await this.writeBase(setBytes(body, 1, next));
+    if (light) await this.setRgbBrightness(getVarint(light, 1) ?? 0);
   }
 
   /** Prepares the saved profile for being loaded: switching to one with Tachyon on keeps to its brightness limit. */
@@ -615,25 +628,27 @@ function cleanBlocks(b: ProfileBackup["blocks"]): ProfileBackup["blocks"] {
   };
 }
 
-/** Checks a backup completely, then writes it to `ops`' profile. Nothing is written when any part is wrong. */
-export async function importProfile(ops: WootingOps, file: ProfileBackup): Promise<void> {
+const NOT_A_BACKUP = "That is not a keyboard profile from this hub, or it is damaged. Nothing was changed.";
+/** Everything in it can be decoded, so writing it can't leave the keyboard half configured. */
+export function validBackup(file: ProfileBackup): boolean {
   const isHex = (v: unknown) => typeof v === "string" && /^([0-9a-f]{2})*$/.test(v);
-  const ok = (() => {
-    try {
-      const b = file?.blocks;
-      if (file?.kind !== BACKUP_KIND || file.version !== 1 || !b) return false;
-      if (![b.base, b.actuation, b.rapid, b.rgb, ...b.akc, ...b.layers, ...(b.gamepad ? [b.gamepad.mapping, b.gamepad.settings] : [])].every(isHex) || b.layers.length > 4) return false;
-      const colors = b.colors.length === 6 && b.colors.every((r) => r.length <= 21 && r.every((c) => Number.isInteger(c) && c >= 0 && c <= 0xffff));
-      const kbase = getBytes(unhex(b.base), 1);
-      for (const item of b.akc) protoFields(unhex(item));
-      protoFields(unhex(b.rgb));
-      protoFields(unhex(b.actuation));
-      return colors && !!kbase && getVarint(kbase, 1) !== null
-        && !!decodeWootingActuationProfile(frameOf(CMD.actuation, unhex(b.actuation)), { multiReport: true })
-        && !!decodeWootingRapidTriggerProfileBody(unhex(b.rapid))
-        && b.layers.every((l) => decodeKeyMapping(unhex(l)) !== null);
-    } catch { return false; }
-  })();
-  if (!ok) throw new Error("That file is not a keyboard profile backup from this hub, or it is damaged. Nothing was changed.");
+  try {
+    const b = file?.blocks;
+    if (file?.kind !== BACKUP_KIND || file.version !== 1 || !b) return false;
+    if (![b.base, b.actuation, b.rapid, b.rgb, ...b.akc, ...b.layers, ...(b.gamepad ? [b.gamepad.mapping, b.gamepad.settings] : [])].every(isHex) || b.layers.length > 4) return false;
+    const colors = b.colors.length === 6 && b.colors.every((r) => r.length <= 21 && r.every((c) => Number.isInteger(c) && c >= 0 && c <= 0xffff));
+    const kbase = getBytes(unhex(b.base), 1);
+    for (const item of b.akc) protoFields(unhex(item));
+    protoFields(unhex(b.rgb));
+    protoFields(unhex(b.actuation));
+    return colors && !!kbase && getVarint(kbase, 1) !== null
+      && !!decodeWootingActuationProfile(frameOf(CMD.actuation, unhex(b.actuation)), { multiReport: true })
+      && !!decodeWootingRapidTriggerProfileBody(unhex(b.rapid))
+      && b.layers.every((l) => decodeKeyMapping(unhex(l)) !== null);
+  } catch { return false; }
+}
+/** Checks a profile completely, then writes it to `ops`' slot. Nothing is written when any part is wrong. */
+export async function importProfile(ops: WootingOps, file: ProfileBackup): Promise<void> {
+  if (!validBackup(file)) throw new Error(NOT_A_BACKUP);
   await ops.writeBackup(file.blocks);
 }

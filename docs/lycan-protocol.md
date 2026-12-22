@@ -27,6 +27,10 @@ The checksum makes report id plus all 16 bytes sum to 0x55.
 
 Single values are written as `[v, 0x55 - v]`.
 
+## On its cable
+
+A plugged-in mouse is a USB device of its own (`33e4:4719`) next to the receiver (`33e4:3854`), which stays. Seen on a real Lycan (2026-12-22): with both present, one of them does not answer any more. The receiver answers the handshake by itself, so that says nothing about whether its mouse can be reached. The hub therefore reads the polling rate (cmd 0x08, address 0) from the cable first and then from the receiver, waits 0.7 s twice for each, and uses the first that replies.
+
 ## Addresses and encodings
 
 | Setting | Address | Encoding |

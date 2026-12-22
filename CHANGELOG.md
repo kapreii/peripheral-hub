@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.0 (2026-12-22)
+
+- A new look. The pages are in a sidebar that slides in and out, and Graphite is the theme the hub starts with. A theme you already picked stays
+- Pictures of your devices are sharp: they are fetched larger and drawn at exactly the size they have on your screen
+- Pointing at a device on the home screen makes it rise smoothly
+- **Reading and comfort** in Settings: text size from 80 to 200 % with everything else moving over to make room, heavier letters, and a switch for no movement
+- A theme of your own from two colors, a color of your own for the glow, and the glow can be switched off
+- Settings are written so that a crash or power cut can't damage them. They stay through restarts and updates
+- Keyboard profiles can be saved in the hub itself and loaded back from there. Saving to a file is still possible
+- When the keyboard isn't running what it saved, you can now also keep what it runs
+- Fixed: a Lycan that was plugged in to charge "did not answer". On its cable it is a second USB device next to its receiver; the hub now asks both and uses the one that answers, and goes back when you unplug it
+- The mouse's battery turns green with a bolt while it charges, and says so
+- The spring in the live travel picture closes up as you press, instead of getting narrower
+- Takes far less room on the disk (about 145 MB instead of 430), and runs as three processes instead of four
+
 ## 0.10.1 (2026-12-22)
 
 - Fixed: brightness and effects were not saved on a real 60HE ("it still reads the old value"). They now go out the way Wootility saves them

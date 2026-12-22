@@ -60,6 +60,10 @@ export function createUpdater({ current, dir, getJson, download, start }: Update
       found = { ...r, installer: r.installer };
       return { state: "available", version: r.version, notes: r.notes };
     },
+    /** Removes what an earlier update downloaded: over 100 MB that nothing needs any more. */
+    async tidy(): Promise<void> {
+      if (!busy) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 }).catch(() => {});
+    },
     /** Resolves once the installer runs; the hub then has to close. */
     async install(progress: (percent: number) => void): Promise<void> {
       if (!found) throw new Error("Check for updates first.");

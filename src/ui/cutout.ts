@@ -43,8 +43,8 @@ export function cutOut(d: Uint8ClampedArray, w: number, h: number): boolean {
 }
 
 export interface ReadyPhoto { src: string; w: number; h: number; /** Stands free of its background. */ cutout: boolean }
-/** Twice the largest size it is shown at: sharp on any display, and no more memory than that. */
-const MAX_SIDE = 1600;
+/** The makers' largest photos, unchanged. They are made smaller once, for the size they are shown at (fit.ts). */
+const MAX_SIDE = 3200;
 
 /** Crops and cuts out a photo. Null when the file cannot be shown. */
 export async function preparePhoto(src: string): Promise<ReadyPhoto | null> {
@@ -56,6 +56,7 @@ export async function preparePhoto(src: string): Promise<ReadyPhoto | null> {
   const canvas = document.createElement("canvas");
   canvas.width = w; canvas.height = h;
   const g = canvas.getContext("2d", { willReadFrequently: true })!;
+  g.imageSmoothingQuality = "high";
   g.drawImage(img, 0, 0, w, h);
   const data = g.getImageData(0, 0, w, h), cutout = cutOut(data.data, w, h), box = cutout ? contentBox(data.data, w, h) : { x: 0, y: 0, w, h };
   if (!box) return null;
@@ -63,6 +64,6 @@ export async function preparePhoto(src: string): Promise<ReadyPhoto | null> {
   out.width = box.w; out.height = box.h;
   out.getContext("2d")!.putImageData(data, -box.x, -box.y);
   // A short address instead of the picture itself, so redrawing the page doesn't carry megabytes around.
-  const blob = await new Promise<Blob | null>((done) => out.toBlob(done, "image/webp", 0.92));
+  const blob = await new Promise<Blob | null>((done) => out.toBlob(done, "image/webp", 0.98));
   return blob && { src: URL.createObjectURL(blob), w: box.w, h: box.h, cutout };
 }

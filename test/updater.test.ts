@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -54,4 +54,11 @@ describe("checking and installing", () => {
     const { u, started } = make(); await expect(u.install(() => {})).rejects.toThrow();
     await u.check(); await Promise.allSettled([u.install(() => {}), u.install(() => {})]); expect(started).toHaveLength(1);
   });
+});
+
+test("the downloaded installer is thrown away at the next start", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-up-")); writeFileSync(join(dir, "Peripheral-Hub-Setup-1.2.0.exe"), "x");
+  const u = createUpdater({ current: "1.2.0", dir, getJson: async () => ({ status: 200, body: null }), download: async () => {}, start: async () => {} });
+  await u.tidy(); expect(existsSync(dir)).toBe(false);
+  await u.tidy(); // nothing there: fine too
 });

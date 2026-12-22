@@ -6,8 +6,9 @@
  */
 export class FakeLycan {
   readonly vendorId = 0x33e4;
-  readonly productId = 0x3854;
-  readonly productName = "G-Wolves 8K Receiver";
+  readonly productName: string;
+  /** 0x3854 is the shared receiver, 0x4719 the Lycan 8K itself on its cable. */
+  constructor(readonly productId = 0x3854) { this.productName = productId === 0x3854 ? "G-Wolves 8K Receiver" : "LYCAN"; }
   opened = false;
   collections = [] as HIDCollectionInfo[];
   memory = new Uint8Array(16384);
@@ -17,6 +18,8 @@ export class FakeLycan {
   ignoreWritesTo = new Set<number>();
   /** When true the receiver never answers (mouse asleep). */
   silent = false;
+  /** The receiver is there, but its mouse has gone to the cable: only the receiver's own handshake gets an answer. */
+  mouseGone = false;
   /** Model id the receiver handshake reports for the mouse behind it (6 = Lycan 8K-3955). */
   modelId = 6;
   battery = { percent: 87, charging: false };
@@ -34,7 +37,7 @@ export class FakeLycan {
   async sendReport(reportId: number, data: BufferSource) {
     const d = new Uint8Array(data as ArrayBuffer);
     this.sent.push(d.slice());
-    if (reportId !== 8 || this.silent) return;
+    if (reportId !== 8 || this.silent || (this.mouseGone && d[0] !== 0x01)) return;
     const reply = new Uint8Array(16);
     reply.set(d.subarray(0, 5));
     const addr = (d[2] << 8) | d[3];

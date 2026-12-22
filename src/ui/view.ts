@@ -3,6 +3,9 @@ import type { HeadsetNow } from "../gear/sound-screen.ts";
 import type { Camera, CameraView } from "../gear/camera-screen.ts";
 import type { Controller } from "../gear/controllers.ts";
 import type { PadView } from "../gear/pad-screen.ts";
+import type { DeckView } from "../../electron/deck/service.ts";
+import type { DeckScreenView } from "../gear/deck-screen.ts";
+import { deckScreen } from "./deck-view.ts";
 import { cameraScreen } from "./camera-view.ts";
 import { padScreen } from "./pad-view.ts";
 import { batteryText, soundScreen, type SoundView } from "./sound-view.ts";
@@ -57,7 +60,7 @@ export interface OtherView {
 
 export interface HubModel {
   webhid: boolean;
-  view: "home" | "keyboard" | "mouse" | "other" | "sound" | "camera" | "pad" | "settings";
+  view: "home" | "keyboard" | "mouse" | "other" | "sound" | "camera" | "pad" | "deck" | "settings";
   keyboard: {
     name: string;
     configurable: boolean;
@@ -85,6 +88,7 @@ export interface HubModel {
   cameras?: readonly Camera[]; camera?: CameraView | null;
   /** Game controllers. */
   pads?: readonly Controller[]; pad?: PadView | null;
+  decks?: readonly DeckView[]; deck?: DeckScreenView | null;
   /** Product photos by "keyboard", "mouse" or another device's id. */
   photos?: Record<string, PhotoView | undefined>;
   look?: Look;
@@ -144,6 +148,7 @@ const NAV = {
   speakers: icon('<path d="M5 11v6h4l6 5V6l-6 5z"/><path d="M19 10.5a5 5 0 0 1 0 7M22 7.5a9 9 0 0 1 0 13"/>'),
   camera: icon('<circle cx="14" cy="11" r="8"/><circle cx="14" cy="11" r="3.2"/><path d="M9 24.5h10M14 19v5.5"/>'),
   pad: icon('<path d="M9 8h10c3.6 0 5.2 2.4 5.9 6.2l.8 4.3c.6 3.4-3.2 4.7-5 1.7L19.3 18H8.7l-1.4 2.2c-1.8 3-5.6 1.7-5-1.7l.8-4.3C3.800 10.400 5.400 8 9 8z"/><path d="M8 13h3M9.5 11.5v3M18 11.800h.01M20 14h.01"/>'),
+  deck: icon('<rect x="3" y="6" width="22" height="16" rx="3"/><path d="M8 11h2M13 11h2M18 11h2M8 17h2M13 17h2M18 17h2"/>'),
   settings: icon('<path d="M4 9h12M22 9h2M4 19h2M12 19h12"/><circle cx="19" cy="9" r="3"/><circle cx="9" cy="19" r="3"/>'),
 };
 
@@ -160,7 +165,8 @@ function rail(m: HubModel): string {
   const gear = (m.gear ?? []).map((g) => item(m.view === "sound" && m.sound?.gear.id === g.id, `data-action="open-sound" data-id="${esc(g.id)}"`, gearIcon(g), gearName(g), ...gearAside(g, m)));
   const cams = (m.cameras ?? []).map((c) => item(m.view === "camera" && m.camera?.camera.id === c.id, `data-action="open-camera" data-id="${esc(c.id)}"`, NAV.camera, c.name));
   const pads = (m.pads ?? []).map((p) => item(m.view === "pad" && m.pad?.controller.id === p.id, `data-action="open-pad" data-id="${esc(p.id)}"`, NAV.pad, padName(p)));
-  const devices = [...own, ...others, ...gear, ...cams, ...pads].join("");
+  const decks = (m.decks ?? []).map((d) => item(m.view === "deck" && m.deck?.deck.id === d.id, `data-action="open-deck" data-id="${esc(d.id)}"`, NAV.deck, d.name));
+  const devices = [...own, ...others, ...gear, ...decks, ...cams, ...pads].join("");
   return `<nav class="rail" id="rail" aria-label="Peripheral Hub"><span class="brand">Peripheral Hub</span>
 ${item(m.view === "home", `data-action="home"`, NAV.home, "Your setup")}
 ${devices ? `<span class="rail-head">Devices</span>${devices}` : ""}
@@ -219,8 +225,8 @@ ${m.webhid ? "" : `<p class="warn">The hub can't reach USB devices from here. Cl
 ${otherKb ? tile("keyboard", onDesk(otherKb), keyboardArt(photo(otherKb.id)), "", otherKb) : tile("keyboard", kb, keyboardArt(kb ? photo("keyboard") : null), kbFacts + (update ? `<span class="badge">Firmware update available</span>` : ""))}
 ${otherMouse ? tile("mouse", onDesk(otherMouse), mouseStill(photo(otherMouse.id)), "", otherMouse) : tile("mouse", mouse, mouseStill(mouse ? photo("mouse") : null), msFacts)}
 </main>
-${others.length || m.gear?.length || m.cameras?.length || m.pads?.length ? `<section class="others"><h2>Also plugged in</h2><div class="other-list">${(m.gear ?? []).map((g) => `<button class="other gear" data-action="open-sound" data-id="${esc(g.id)}">${gearIcon(g)}<span><b>${esc(gearName(g))}</b><span class="small">${gearFacts(g, m)}</span></span></button>`).join("")}${(m.cameras ?? []).map((c) => plain("open-camera", c.id, NAV.camera, c.name, "Camera")).join("")}${(m.pads ?? []).map((p) => plain("open-pad", p.id, NAV.pad, padName(p), "Controller")).join("")}${others.map((o) => `<button class="other" data-action="open-other" data-id="${esc(o.id)}">${otherArt(o)}<span><b>${esc(fullName(o))}</b><span class="small">${o.kind === "mouse" ? "Mouse" : "Keyboard"}</span></span></button>`).join("")}</div></section>` : ""}
-${(kb ?? otherKb) && (mouse ?? otherMouse) ? "" : `<p class="hint">The hub finds keyboards, mice, microphones, headsets, cameras and controllers of any brand and detects them automatically when you plug one in.</p>`}`;
+${others.length || m.gear?.length || m.decks?.length || m.cameras?.length || m.pads?.length ? `<section class="others"><h2>Also plugged in</h2><div class="other-list">${(m.gear ?? []).map((g) => `<button class="other gear" data-action="open-sound" data-id="${esc(g.id)}">${gearIcon(g)}<span><b>${esc(gearName(g))}</b><span class="small">${gearFacts(g, m)}</span></span></button>`).join("")}${(m.decks ?? []).map((d) => plain("open-deck", d.id, NAV.deck, d.name, d.state === "busy" ? "In use by another program" : !d.deck.on ? "Not used by the hub yet" : `${d.deck.pages.length} page${d.deck.pages.length === 1 ? "" : "s"}`)).join("")}${(m.cameras ?? []).map((c) => plain("open-camera", c.id, NAV.camera, c.name, "Camera")).join("")}${(m.pads ?? []).map((p) => plain("open-pad", p.id, NAV.pad, padName(p), "Controller")).join("")}${others.map((o) => `<button class="other" data-action="open-other" data-id="${esc(o.id)}">${otherArt(o)}<span><b>${esc(fullName(o))}</b><span class="small">${o.kind === "mouse" ? "Mouse" : "Keyboard"}</span></span></button>`).join("")}</div></section>` : ""}
+${(kb ?? otherKb) && (mouse ?? otherMouse) ? "" : `<p class="hint">The hub finds keyboards, mice, microphones, headsets, Stream Decks, cameras and controllers of any brand and detects them automatically when you plug one in.</p>`}`;
 }
 const fullName = (o: AnyDevice) => `${o.brand} ${o.name}`.trim();
 const OTHER_ICON = {
@@ -387,6 +393,7 @@ export function render(m: HubModel): string {
     : m.view === "other" && m.other ? otherSection(m)
     : m.view === "sound" && m.sound ? `${top(gearName(m.sound.gear))}${soundScreen(m.sound)}`
     : m.view === "camera" && m.camera ? `${top(m.camera.camera.name)}${cameraScreen(m.camera)}`
+    : m.view === "deck" && m.deck ? `${top(m.deck.deck.name)}${deckScreen(m.deck)}`
     : m.view === "pad" && m.pad ? `${top(padName(m.pad.controller))}${padScreen(m.pad)}`
     : home(m);
   return `<div class="hub"><div class="frame">${rail(m)}${burger(m)}<div class="scrim" data-action="rail" aria-hidden="true"></div><div class="screen${m.fade ? " fade" : ""}" data-view="${m.view}">${body}</div></div></div>${m.message ? `<p class="toast${m.message.kind === "error" ? " bad" : ""}" role="${m.message.kind === "error" ? "alert" : "status"}">${esc(m.message.text)}</p>` : ""}`;

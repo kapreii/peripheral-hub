@@ -12,7 +12,7 @@ const server = createServer(async (req, res) => {
   catch { res.statusCode = 404; res.end(); }
 }).listen(8765, "127.0.0.1");
 let failed = false;
-for (const script of ["run.mjs", "regressions.mjs", "features.mjs", "sound.mjs", "gear.mjs", "layout.mjs"]) {
+for (const script of ["run.mjs", "regressions.mjs", "features.mjs", "sound.mjs", "gear.mjs", "deck.mjs", "layout.mjs"]) {
   const code = await new Promise((r) => spawn(process.execPath, [join(import.meta.dirname, script)], { stdio: "inherit" }).on("exit", r));
   failed ||= code !== 0;
 }

@@ -7,7 +7,7 @@ export type DeckAction =
   | { do: "none" } | { do: "open"; target: string } | { do: "keys"; keys: string } | { do: "text"; text: string } | { do: "media"; key: MediaKey }
   | { do: "mic" } | { do: "filters" } | { do: "sound"; file: string; volume: number } | { do: "page"; to: number | "next" | "previous" } | { do: "brightness"; by: number }
   | { do: "obs"; what: ObsWhat; name: string };
-export interface DeckKey { title: string; color: string; /** One of the hub's own signs. */ icon: string | null; /** A picture of the user's, as a data address. */ picture: string | null; action: DeckAction }
+export interface DeckKey { title: string; color: string; /** One of the hub's own signs. */ icon: string | null; /** A picture of the user's, as a data address. */ picture: string | null; /** The finished picture of the key, drawn by the page. */ art: string | null; /** The same for when what the key switches is on. */ lit: string | null; action: DeckAction }
 export interface DeckPage { name: string; keys: Record<number, DeckKey> }
 export interface Deck { /** The hub drives it. Off until asked for, because Elgato's program and the hub can't both. */ on: boolean; brightness: number; pages: DeckPage[] }
 
@@ -68,10 +68,11 @@ export function sayAction(a: DeckAction, pages: readonly string[]): string {
 }
 
 // ---- pages and keys
+const pictureFrom = (v: unknown) => (typeof v === "string" && v.length <= PICTURE_MAX && /^data:image\/(png|jpeg);base64,[a-z0-9+/=]+$/i.test(v) ? v : null);
 function keyFrom(v: unknown): DeckKey | null {
   if (!isObject(v) || typeof v.title !== "string") return null;
   return { title: v.title.slice(0, 40), color: typeof v.color === "string" && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : KEY_COLOR, icon: typeof v.icon === "string" && /^[a-z-]{1,20}$/.test(v.icon) ? v.icon : null,
-    picture: typeof v.picture === "string" && v.picture.length <= PICTURE_MAX && /^data:image\/(png|jpeg);base64,[a-z0-9+/=]+$/i.test(v.picture) ? v.picture : null, action: actionFrom(v.action) };
+    picture: pictureFrom(v.picture), art: pictureFrom(v.art), lit: pictureFrom(v.lit), action: actionFrom(v.action) };
 }
 export function deckFrom(v: unknown): Deck {
   if (!isObject(v)) return structuredClone(EMPTY_DECK);

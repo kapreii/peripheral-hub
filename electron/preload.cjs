@@ -27,6 +27,16 @@ contextBridge.exposeInMainWorld("hub", {
     onState: (run) => { ipcRenderer.on("filters:state", (_e, state) => run(state)); },
     onMeters: (run) => { ipcRenderer.on("filters:meters", (_e, m) => run(m)); },
   },
+  decks: {
+    list: () => ipcRenderer.invoke("decks:list"),
+    set: (id, deck) => ipcRenderer.invoke("decks:set", id, deck),
+    show: (id, page) => ipcRenderer.invoke("decks:show", id, page),
+    press: (id, key) => ipcRenderer.invoke("decks:press", id, key),
+    setObs: (c) => ipcRenderer.invoke("decks:obs", c),
+    obsLists: () => ipcRenderer.invoke("decks:obs-lists"),
+    choose: (what) => ipcRenderer.invoke("decks:choose", what),
+    onChanged: (run) => { ipcRenderer.on("decks:changed", (_e, v) => run(v)); },
+  },
   cameras: {
     list: () => ipcRenderer.invoke("cameras:list"),
     get: () => ipcRenderer.invoke("cameras:get"),

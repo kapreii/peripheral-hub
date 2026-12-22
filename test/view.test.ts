@@ -598,3 +598,11 @@ describe("cameras and controllers", () => {
     expect(d.querySelector('.rail [aria-current="page"]')!.textContent).toMatch(/DualSense/); expect(d.querySelector(".screen h1")!.textContent).toBe("PlayStation DualSense Wireless Controller");
   });
 });
+
+describe("Stream Decks", () => {
+  test("lie with the other gear, say whether the hub runs them, and are in the sidebar", () => {
+    const deck = { id: "0080-a", name: "Stream Deck MK.2", deck: { on: true, brightness: 70, pages: [{ name: "Page 1", keys: {} }, { name: "Two", keys: {} }] }, page: 0, state: "on" };
+    const show = (over: object) => { const d = document.createElement("div"); d.innerHTML = render({ webhid: true, view: "home", keyboard: null, mouse: null, decks: [{ ...deck, ...over }] } as unknown as HubModel); return d; };
+    expect(show({}).querySelector('.other[data-action="open-deck"]')!.textContent).toMatch(/Stream Deck MK\.2.*2 pages/); expect(show({ state: "off", deck: { ...deck.deck, on: false } }).querySelector('.other[data-action="open-deck"]')!.textContent).toMatch(/Not used by the hub/); expect(show({ state: "busy" }).querySelector(".other")!.textContent).toMatch(/In use by another program/); expect(show({}).querySelector('.rail [data-action="open-deck"][data-id="0080-a"]')).not.toBeNull();
+  });
+});

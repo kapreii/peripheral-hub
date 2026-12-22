@@ -52,6 +52,8 @@ for (const [w, h] of WINDOWS) {
     for (const t of tabs) { await go(`[data-tab="${t}"]`); if (t !== "remap" && t !== "profiles" && t !== "gamepad") await go('[data-action="select-all"]').catch(() => {}); await at(`keyboard, ${t}`); }
     await go('[data-action="open-other"]'); await wait(700); await at("another brand");
     for (const [i, name] of ["microphone", "headset", "PC sound"].entries()) { await pg.evaluate((i) => document.querySelectorAll('.nav[data-action="open-sound"]')[i].click(), i); await wait(450); await pg.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; })); await at(name); if (!i) { await go('[data-preset="stream"]'); await wait(150); await at("microphone, every filter open"); } }
+    await go('.nav[data-action="open-deck"]'); await wait(250); await at("deck, off"); await go('[data-edit="deck-on"]'); await wait(250); await go('[data-key="7"]'); await wait(80);
+    for (const what of ["open", "sound", "obs"]) { await pg.evaluate((w) => { const e = document.querySelector('[data-edit="deck-do"]'); e.value = w; e.dispatchEvent(new Event("change", { bubbles: true })); }, what); await wait(250); await at(`deck, ${what}`); }
     await go('.nav[data-action="open-camera"]'); await wait(300); await at("camera, off"); await go('[data-action="cam-start"]'); await wait(1200); await at("camera, on");
     await pg.evaluate(() => { __gamepads.push(__padOf("Xbox 360 Controller (XInput STANDARD GAMEPAD)"), __padOf("DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)")); });
     for (const [i, name] of ["Xbox controller", "DualSense"].entries()) { await pg.evaluate((i) => document.querySelectorAll('.nav[data-action="open-pad"]')[i].click(), i); await wait(400); await at(name); }

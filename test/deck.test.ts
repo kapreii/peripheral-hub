@@ -25,7 +25,7 @@ describe("hotkeys", () => {
 });
 
 describe("a deck's settings", () => {
-  const key = { title: "Mute", color: "#aa2222", icon: "mic", picture: null, action: { do: "mic" } as const };
+  const key = { title: "Mute", color: "#aa2222", icon: "mic", picture: null, art: null, lit: null, action: { do: "mic" } as const };
   test("damaged or strange ones fall back piece by piece", () => {
     expect(deckFrom(null)).toEqual(EMPTY_DECK); expect(deckFrom({ on: true, brightness: 400, pages: "x" })).toEqual({ ...EMPTY_DECK, on: true, brightness: 100 });
     const d = deckFrom({ on: true, brightness: 50, pages: [{ name: "Main", keys: { 0: key, 3: { title: 5 }, "-1": key, 900: key, x: key } }, 7] }); expect(d.pages).toEqual([{ name: "Main", keys: { 0: key } }]);

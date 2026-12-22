@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, Tray, systemPreferences } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, Tray, safeStorage, systemPreferences } from "electron";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -13,7 +13,10 @@ import { createUnblock } from "./sound/unblock.ts";
 import { createSoundService } from "./sound/service.ts";
 import { createUpdater } from "./updater.ts";
 import { createFirmwareService } from "../src/core/firmware-service.ts";
-import type { EngineConfig, EngineState } from "../src/engine.ts";
+import type { EngineConfig, EngineState, PlayAnswer } from "../src/engine.ts";
+import { createSoundboard } from "./deck/soundboard.ts";
+import type { Decks } from "./deck/host.ts";
+import { createDeckStore } from "./deck/store.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -126,22 +129,24 @@ const finishSaving = (w: BrowserWindow) => new Promise<void>((done) => {
   wc.send("hub:finish");
 });
 
-// ---- the voice filters: a page without a window, there only while they are switched on
+// ---- the voice filters and the soundboard: a page without a window, there only while one of them needs it
 
 let engine: BrowserWindow | null = null, engineReady = false, engineState: EngineState | null = null;
 const filtersView = () => ({ ...settings.sound, state: engineState });
 function runFilters() {
   const { filters, mic, out } = settings.sound, config: EngineConfig | null = filters.on && mic && out ? { filters, mic, out } : null;
-  if (!config) { engine?.destroy(); engine = null; engineState = null; engineReady = false; tellFilters(); return; }
-  if (engine) { if (engineReady) engine.webContents.send("engine:config", config); return; }
-  engineState = { state: "starting" };
+  if (!config && !board.busy) { engine?.destroy(); engine = null; engineState = null; engineReady = false; tellFilters(); return; }
+  if (engine) { if (engineReady) { engine.webContents.send("engine:config", config); board.ready(); } if (!config) engineState = null; else engineState ??= { state: "starting" }; tellFilters(); return; }
+  engineState = config ? { state: "starting" } : null;
   const e = engine = new BrowserWindow({ show: false, width: 200, height: 200, skipTaskbar: true, webPreferences: { preload: join(here, "engine-preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false, autoplayPolicy: "no-user-gesture-required" } });
   e.webContents.on("will-navigate", (event) => event.preventDefault());
   e.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  e.webContents.on("render-process-gone", () => { if (engine === e) { engine = null; engineReady = false; e.destroy(); setTimeout(runFilters, 2000); } });
+  e.webContents.on("render-process-gone", () => { if (engine === e) { engine = null; engineReady = false; board.lost(); e.destroy(); setTimeout(runFilters, 2000); } });
   e.loadURL(ENGINE_PAGE);
   tellFilters();
 }
+/** Plays the sounds of a deck's keys in that page, and lets the page go when it is quiet again. */
+const board = createSoundboard({ send: (order) => { engine?.webContents.send("engine:play", { ...order, also: settings.sound.out }); }, wake: () => runFilters(), isReady: () => engineReady, quiet: () => runFilters() });
 const tellFilters = () => { if (win && !win.isDestroyed()) win.webContents.send("filters:state", engineState); };
 
 function createWindow() {
@@ -281,6 +286,35 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on("engine:ready", (e) => { if (fromEngine(e)) { engineReady = true; runFilters(); } });
     ipcMain.on("engine:state", (e, s) => { if (fromEngine(e)) { engineState = s; tellFilters(); } });
     ipcMain.on("engine:meters", (e, m) => { if (fromEngine(e) && win?.isVisible()) win.webContents.send("filters:meters", m); });
+
+    ipcMain.on("engine:played", (e, a: PlayAnswer) => { if (fromEngine(e)) board.played(a); });
+
+    // Stream Decks. Everything about them is loaded when one is there, or was switched on before.
+    const store = createDeckStore(join(app.getPath("userData"), "decks.json"), { seal: (t) => safeStorage.encryptString(t).toString("base64"), open: (t) => safeStorage.decryptString(Buffer.from(t, "base64")) });
+    let decks: Decks | null = null;
+    const tellDecks = () => { if (decks && win && !win.isDestroyed()) win.webContents.send("decks:changed", decks.now()); };
+    const allDecks = async () => decks ??= (await import("./deck/host.ts")).createDecks({
+      store, sound, changed: tellDecks, log: (t) => console.error(t), play: board.play,
+      pixels: (art, width, height) => { const i = nativeImage.createFromDataURL(art); return i.isEmpty() ? null : i.resize({ width, height, quality: "best" }).toBitmap(); },
+      toJpeg: (b, width, height) => { const bgra = Buffer.from(b); for (let i = 0; i < bgra.length; i += 4) { const r = bgra[i]; bgra[i] = bgra[i + 2]; bgra[i + 2] = r; } return nativeImage.createFromBitmap(bgra, { width, height }).toJPEG(94); },
+      openPath: (p) => shell.openPath(p), openAddress: (u) => shell.openExternal(u),
+      filtersOn: () => settings.sound.filters.on, toggleFilters: () => { const s = settings.sound; if (!s.mic || !s.out) return "Choose a microphone and a cable for the voice filters first."; save({ sound: { ...s, filters: { ...s.filters, on: !s.filters.on } } }); runFilters(); return null; },
+    });
+    ipcMain.handle("decks:list", async () => (await allDecks()).view());
+    ipcMain.handle("decks:set", async (_e, id, deck) => (await allDecks()).set(String(id), deck));
+    ipcMain.handle("decks:show", async (_e, id, page) => (await allDecks()).show(String(id), Number(page)));
+    ipcMain.handle("decks:press", async (_e, id, key) => (await allDecks()).press(String(id), Number(key)));
+    ipcMain.handle("decks:obs", async (_e, c) => (await allDecks()).setObs(c));
+    ipcMain.handle("decks:obs-lists", async () => (await allDecks()).obsLists());
+    ipcMain.handle("decks:choose", async (_e, what) => {
+      if (!win) return null; const sounds = what === "sound";
+      const r = await dialog.showOpenDialog(win, { title: sounds ? "Choose a sound" : "Choose a program or file", properties: ["openFile"], filters: sounds ? [{ name: "Sounds", extensions: ["mp3", "wav", "ogg", "flac", "m4a", "opus"] }] : [{ name: "Programs", extensions: ["exe", "lnk", "bat", "cmd", "url"] }, { name: "All files", extensions: ["*"] }] });
+      return r.canceled ? null : r.filePaths[0] ?? null;
+    });
+    if (store.anyOn()) void allDecks().then((d) => d.view());
+    // Every deck gets its logo back before the program ends.
+    let left = false;
+    app.on("will-quit", (e) => { if (!decks || left) return; e.preventDefault(); left = true; void Promise.race([decks.stop(), new Promise((r) => setTimeout(r, 1500))]).finally(() => app.quit()); });
 
     const updates = updater();
     ipcMain.handle("update:check", () => updates.check());

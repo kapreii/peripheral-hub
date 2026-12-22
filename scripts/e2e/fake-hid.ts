@@ -1,5 +1,8 @@
 // Dev-only: a pretend Wooting 60HE (ARM) on navigator.hid, so the real app can be driven end to end
 // in a browser. Status commands get fixed answers; profile data comes from the FakeWooting store.
+import { createDeckService } from "../../electron/deck/service.ts";
+import type { DecksView } from "../../electron/deck/host.ts";
+import type { Deck } from "../../src/gear/deck.ts";
 import { FakeWooting } from "../../test/fixtures/fake-wooting.ts";
 import { WOOTING_60HE_LAYOUT } from "../../src/drivers/wooting/layout.ts";
 import { encodeKeyMapping } from "../../src/drivers/wooting/keymap.ts";
@@ -60,6 +63,15 @@ const dualSense = { vendorId: 0x054c, productId: 0x0ce6, productName: "DualSense
   async sendReport(id: number, d: Uint8Array) { senseSent.push([id, [...d]]); }, async receiveFeatureReport() { return new DataView(new ArrayBuffer(41)); }, async sendFeatureReport() {}, addEventListener(_: string, f: (e: unknown) => void) { senseHeard.add(f); }, removeEventListener(_: string, f: (e: unknown) => void) { senseHeard.delete(f); } };
 Object.assign(window, { __gamepads: gamepads, __padOf: padOf, __played: [], __sense: { sent: senseSent, device: dualSense, say: (b: number[]) => { for (const f of senseHeard) f({ reportId: 1, data: new DataView(Uint8Array.from(b).buffer) }); } } });
 navigator.getGamepads = () => gamepads as never;
+
+// With ?gear also a Stream Deck: the real service (electron/deck/service.ts) drives a pretend deck.
+const deckKept: Record<string, Deck> = {}, deckDid: unknown[] = [], deckDrawn: Record<number, string> = {}, deckHeard: Record<string, (...a: unknown[]) => void> = {}; let deckTell: (v: DecksView) => void = () => {}, deckPassword = "", deckHeld = false;
+const deckLive = { mic: false, filters: false, record: false, stream: false }, deckObs = { connected: false, error: null as string | null, record: false, stream: false };
+const pretendDeck = { on(n: string, f: (...a: unknown[]) => void) { deckHeard[n] = f; }, async setBrightness(n: number) { deckDrawn[-1] = String(n); }, async fillKeyBuffer(i: number, b: Uint8Array) { deckDrawn[i] = new TextDecoder().decode(b); }, async clearKey(i: number) { deckDrawn[i] = ""; }, async resetToLogo() { for (const k in deckDrawn) delete deckDrawn[k]; }, async close() {} };
+const deckService = createDeckService({ find: async () => (query.has("gear") ? [{ id: "0080-a", vendorId: 0x0fd9, productId: 0x0080, path: "x" }] : []), open: async () => { if (deckHeld) throw new Error("held"); return pretendDeck as never; }, load: (id) => deckKept[id] ?? null, save: (id, d) => { deckKept[id] = d; }, act: async (a) => { deckDid.push(a); return null; }, pixels: (art) => new TextEncoder().encode(art), live: () => deckLive, changed: () => deckTell(decksNow()), log: () => {} });
+const decksNow = (): DecksView => structuredClone({ decks: deckService.view(), obs: { ...deckObs, port: 4455, hasPassword: !!deckPassword } });
+const chosen: (string | null)[] = [];
+Object.assign(window, { __deck: { did: deckDid, drawn: deckDrawn, kept: deckKept, live: deckLive, chosen, hold: (on: boolean) => { deckHeld = on; }, lights: () => deckService.lights(), press: (index: number) => { deckHeard.down({ type: "button", index }); return deckService.idle(); }, fail: () => { deckHeard.error(new Error("gone")); }, look: () => deckService.refresh() } });
 
 const board = new FakeWooting();
 board.active = 1;
@@ -198,12 +210,14 @@ window.hub = {
     },
   },
   filters: { get: async () => structuredClone(filterState), set: async (c) => { filterState = { ...filterState, ...structuredClone(c) }; if (!filterState.filters.on) filterState.state = null; else if (!filterState.state) { filterState.state = { state: "starting" }; setTimeout(() => { filterState.state = { state: "running" }; tellState(filterState.state); }, 300); } return structuredClone(filterState); }, onState: (run) => { tellState = run; }, onMeters: (run) => { tellMeters = run; } },
+  decks: { list: async () => { await deckService.refresh(); return decksNow(); }, set: (id, d) => deckService.set(id, d), show: (id, p) => deckService.show(id, p), press: (id, k) => deckService.press(id, k), choose: async () => chosen.shift() ?? null, onChanged: (run) => { deckTell = run; },
+    setObs: async (c) => { if (c.password !== undefined) deckPassword = c.password; Object.assign(deckObs, deckPassword === "geheim42" ? { connected: true, error: null } : { connected: false, error: "OBS did not accept the password." }); deckTell(decksNow()); }, obsLists: async () => ({ scenes: ["Game", "Be right back"], inputs: ["Mic/Aux"] }) },
   cameras: { list: async () => (query.has("gear") ? [{ name: "HD Pro Webcam C920", usb: { vendorId: 0x046d, productId: 0x082d } }] : []), get: async () => structuredClone(keptCameras), set: async (name, v) => { if (v) keptCameras[name] = v; else delete keptCameras[name]; } },
   latestWootingFirmware: async () => ({ firmware: "2.14.0", wootility: "5.4.2", url: "https://wooting.io/wootility/changelogs/5.4.2", error: null }) as never,
   listDevices: async () => query.has("only") ? [] : [
     hidInterface(0x31e3, 0x1310, 6, "Wooting", "Wooting 60HE (ARM)"), hidInterface(0x33e4, 0x4719, 2, "G-Wolves", "Lycan"),
     hidInterface(0x1532, 0x00b7, 2, "Razer", "Razer DeathAdder V3 Pro"), hidInterface(0x3434, 0x0b10, 6, "Keychron", "Keychron Q1 HE"),
-    ...(query.has("gear") ? [hidInterface(0x045e, 0x0b13, 5, "", "Xbox Wireless Controller"), hidInterface(0x054c, 0x0ce6, 5, "Sony", "DualSense Wireless Controller")] : []),
+    ...(query.has("gear") ? [hidInterface(0x0fd9, 0x0080, 1, "Elgato", "Stream Deck MK.2"), hidInterface(0x045e, 0x0b13, 5, "", "Xbox Wireless Controller"), hidInterface(0x054c, 0x0ce6, 5, "Sony", "DualSense Wireless Controller")] : []),
   ],
 };
 

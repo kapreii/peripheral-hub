@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0 (2026-12-22)
+
+- **Stream Decks**, every model from the Mini to the XL, the +, the Neo and the Pedal. Pages of keys with your own titles, colors, signs or pictures. A key can open programs and websites, press hotkeys, type text, control music and volume, mute the microphone, switch the voice filters, play sounds, change pages, and control OBS (scenes, recording, streaming, replay, mute)
+- **Soundboard:** a sound on a deck's key is heard by you, and by others too when a cable for the voice filters is chosen
+- Keys show a red frame while the microphone is muted, the filters are on, or OBS records or streams
+- Decks work while the hub is in the tray. They are left alone until you switch them on, because Elgato's program and the hub can't both use one
+- Fixed: pressing Tab after typing in a field could lose your place on the settings, sound and camera screens
+
 ## 0.12.0 (2026-12-22)
 
 - **Microphones, headsets, speakers and audio interfaces** of any brand: level, mute, left and right, quality, Windows' own effects, the default for everything or for calls, a live level and a test sound. A microphone with a headphone jack is one device, not two

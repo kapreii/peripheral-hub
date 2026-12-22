@@ -334,6 +334,14 @@ await scenario("mouse: the last Left Click can't be removed, even by quick chang
   const codes = await pg.evaluate(() => [0, 1].map((i) => window.__mouse.memory[96 + i * 4 + 1]));
   return { pass: codes.includes(1), detail: `left button code ${codes[0]}, right button code ${codes[1]} (1 = Left Click)` };
 }, "mouse");
+await scenario("focus: Tab after typing goes on to the next field on every screen", "?gear&cable", async ({ pg }) => {
+  const went = [], go = (s) => pg.evaluate((s) => document.querySelector(s).click(), s);
+  const tab = async (sel, text, want) => { await pg.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "center" }), sel); await pg.click(sel, { count: 3 }); await pg.keyboard.type(text); await pg.keyboard.press("Tab"); await sleep(700); const at = await pg.evaluate(() => { const e = document.activeElement; return e === document.body ? "lost" : e.dataset.edit ?? e.dataset.action ?? e.tagName; }); if (want ? at !== want : at === "lost") went.push(`${sel}: ${at}`); };
+  await go('[data-action="settings"]'); await sleep(200); await tab('input[type=number][data-edit="textSize"]', "110"); await tab('input[type=number][data-edit="textSize"]', "100");
+  await go('.nav[data-action="open-sound"]'); await sleep(500); await tab('[data-end="in"] input[type=number][data-edit="snd-volume"]', "44", "snd-listen"); await go('[data-preset="stream"]'); await sleep(300); await tab('input[type=number][data-path="gate.threshold"]', "-40", "flt-set");
+  await go('.nav[data-action="open-deck"]'); await sleep(200); await go('[data-key="1"]'); await pg.$eval('[data-edit="deck-do"]', (e) => { e.value = "mic"; e.dispatchEvent(new Event("change", { bubbles: true })); }); await sleep(400); await tab('[data-edit="deck-title"]', "Talk", "deck-color");
+  return { pass: went.length === 0, detail: went.join(", ") || "never lost" };
+}, "mouse");
 
 console.log(results.join("\n"));
 await b.close();

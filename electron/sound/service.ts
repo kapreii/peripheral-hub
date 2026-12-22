@@ -17,6 +17,7 @@ function isChange(c: unknown): c is SoundChange {
   return (names.length === 1 || (names.length === 2 && "channel" in all && "volume" in all)) && names.every((n) => Object.hasOwn(CHECKS, n) && CHECKS[n](all[n], all));
 }
 
+export type SoundService = ReturnType<typeof createSoundService>;
 /** `load` brings in the part that talks to Windows, the first time it is needed. */
 export function createSoundService(load: () => Promise<Windows>) {
   let trouble: string | null = null;

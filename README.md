@@ -1,6 +1,6 @@
 # <img src="build/icon.svg" width="44" align="center" alt=""> Peripheral Hub
 
-**One free Windows program for gaming keyboards, mice, microphones, headsets, webcams and controllers, whatever the brand.** Every maker has its own website or app for its settings. This hub finds what you have plugged in and puts it on one desk.
+**One free Windows program for gaming keyboards, mice, microphones, headsets, Stream Decks, webcams and controllers, whatever the brand.** Every maker has its own website or app for its settings. This hub finds what you have plugged in and puts it on one desk.
 
 It is a normal desktop program: no browser tab, no account, no background server, no telemetry. It talks to your devices directly over USB, and saves settings on the devices themselves.
 
@@ -89,6 +89,14 @@ The **HyperX Cloud Alpha Wireless** also shows its battery and its own settings:
 
 **Voice filters** work with any microphone: noise removal, rumble filter, noise gate, equalizer, de-esser, compressor and limiter. Record six seconds and switch between with and without while you listen. For Discord, OBS or a game to hear the filtered voice, Windows needs a virtual cable, such as the free [VB-CABLE](https://vb-audio.com/Cable/): choose it as the target in the hub, and its other end, *CABLE Output*, as the microphone in the other program. The filters run as long as the hub does, also in the tray.
 
+### Stream Decks
+
+Switch on "Use this deck with the hub", press a key on the screen, and choose what it does: open a program, a file or a website, press a hotkey, type a text, control music and volume, mute the microphone, switch the voice filters, play a sound, go to a page, or control OBS. Every key can have a title, a color, one of the hub's signs or your own picture. Add as many pages as you like, up to 20.
+
+Keys for the microphone, the filters, recording and streaming get a red frame while that is on. Dials turn the volume of Windows. The deck goes on working while the hub sits in the tray.
+
+A deck listens to one program at a time, so quit Elgato's own program first. For OBS, switch on its WebSocket server (Tools, WebSocket Server Settings) and type its password into the hub once; Windows keeps it encrypted for your user account.
+
 ### Webcams and controllers
 
 A **webcam** shows its picture and exactly the settings it has: zoom, pan and tilt, brightness, contrast, exposure, white balance, focus and more. Changes go to the camera itself, so other programs see them too. Undo everything, or keep your settings in the hub for when the camera forgets them.
@@ -136,7 +144,7 @@ The hub contacts the internet for three things only:
 - **Product photos.** It looks up the model name of your keyboard and mouse on the maker's own website and downloads the picture. Photos stay on your computer and are checked again after 30 days. You can switch this off in Settings.
 - **github.com**, to look for a newer version, only when you press **Check for updates**. An update is only started when its checksum is the one GitHub lists.
 
-It never sends serial numbers or anything you type. The microphone is opened only while you use the live level or the test recording, or while the voice filters are on. What it hears stays in the computer's memory and is never saved or sent. A webcam is on only while its picture is shown in the hub, and nothing is recorded.
+It never sends serial numbers or anything you type. The microphone is opened only while you use the live level or the test recording, or while the voice filters are on. What it hears stays in the computer's memory and is never saved or sent. A webcam is on only while its picture is shown in the hub, and nothing is recorded. OBS is only talked to on this computer, and only when a key uses it.
 
 ## Change it
 
@@ -182,6 +190,7 @@ Made by [kaprei](https://github.com/kapreii), built with Claude.
 - [OpenMouse](https://www.npmjs.com/package/@openmouse/keyboard-protocol) for the Wooting driver and the drivers for other brands
 - [node-hid](https://github.com/node-hid/node-hid), [Koffi](https://koffi.dev) and [Electron](https://www.electronjs.org)
 - [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) by Jean-Marc Valin and Xiph.Org for the noise removal (BSD-3-Clause), in the WebAssembly build by [Shiguredo](https://github.com/shiguredo/rnnoise-wasm) (Apache-2.0) and [sapphi-red](https://github.com/sapphi-red/web-noise-suppressor) (MIT)
+- [@elgato-stream-deck/core](https://github.com/Julusian/node-elgato-stream-deck) by Julian Waller and contributors (MIT), which knows how every Stream Deck talks
 - Sony's own Linux driver [hid-playstation](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c), which documents how the DualSense talks
 - [HeadsetControl](https://github.com/Sapd/HeadsetControl) and [HyperXCloudIIWireless](https://github.com/LennardKittner/HyperXCloudIIWireless), whose authors worked out how the HyperX headset talks
 - [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) by the Braille Institute

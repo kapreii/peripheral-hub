@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.2 (2026-12-22)
+
+- Fixed: Tachyon mode was saved but never ran on newer Wooting firmware ("the keyboard still runs its old settings"). The keyboard keeps Tachyon in two places and the hub wrote only one; it now writes both, as Wootility does. Switch Tachyon on once more after this update
+- The note about a keyboard that isn't using everything in its profile names only what is different
+
 ## 0.11.1 (2026-12-22)
 
 - Fixed: cards, the sidebar and screens jumped instead of gliding on computers where Windows' animation effects are off. The hub's own "No movement" switch decides now

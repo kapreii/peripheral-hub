@@ -60,8 +60,11 @@ survive. Reads use Wootility's parameter layout `selector | param1 << 16 | param
 Wootility Web: `kY` / `$t`, `getAKCProfile` reads 0x34 with `$t(profile, 0, 0)` and continues with
 `$t(profile, itemsSoFar)`).
 
-**Tachyon mode** is `KBase` field 5 `tachyonModeEnabled` (bool) in Wootility's `profiles.KeyboardProfile.KBase`
-(field 9 is the optional `tachyonMode` enum for special modes). Written with output 0x11, save flag set.
+**Tachyon mode** is stored twice in Wootility's `profiles.KeyboardProfile.KBase`: field 5 `tachyonModeEnabled` (bool) and
+field 9 `tachyonMode` (0 off, 1 on, 2-6 special modes, which the 60HE doesn't have). Wootility writes both. Up to 0.11.1 the
+hub wrote only field 5. A 60HE on 2.14.2 then held `28 01 … 48 00` in the profile and ran `28 00 … 48 00`: when it loads a
+profile it follows field 9 (read from the real keyboard on 2026-12-22, before and after plugging it in again). The hub now
+writes both, and leaves field 9 out on firmware that doesn't have it. Written with output 0x11, save flag set.
 
 ## Advanced keys
 

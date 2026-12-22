@@ -37,7 +37,7 @@ board.lag = 2; // acknowledge before the read reflects the write, like some ARM 
 const factory = Array.from({ length: 6 }, () => Array(21).fill(255));
 for (const k of WOOTING_60HE_LAYOUT.flat()) factory[k.matrix >> 5][k.matrix & 31] = k.defaultCode;
 for (let p = 0; p < 4; p++) {
-  board.set(0x27, p, [0x0a, 10, 0x08, 0x80, 0x80, 0x02, 0x18, 0x00, 0x20, 0xcd, 0x89, 0x01]); // 4.0 mm, RT off, 0.3 mm
+  board.set(0x27, p, [0x0a, 20, 0x08, 0x80, 0x80, 0x02, 0x10, 0x01, 0x18, 0x00, 0x20, 0xcd, 0x89, 0x01, 0x28, p === board.active && query.has("onlyflag") ? 1 : 0, 0x30, 0x02, 0x38, 0x01, 0x48, 0x00]); // 4.0 mm, RT off, 0.3 mm; the fields a real 60HE sends
   board.set(0x31, p, []);
   board.set(0x3d, p, []);
   board.set(0x34, p, [0x18, 0x00]);

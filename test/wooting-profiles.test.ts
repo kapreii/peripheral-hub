@@ -4,7 +4,7 @@ import { FakeWooting } from "./fixtures/fake-wooting.ts";
 import { WootingOps } from "../src/drivers/wooting/ops.ts";
 import { decodeKeyMapping, encodeKeyMapping } from "../src/drivers/wooting/keymap.ts";
 import { WOOTING_60HE_LAYOUT } from "../src/drivers/wooting/layout.ts";
-import { getBytes, getVarint } from "../src/drivers/wooting/proto.ts";
+import { getBytes, getVarint, setBytes, setVarint } from "../src/drivers/wooting/proto.ts";
 
 const hex = (h: string) => Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16));
 const text = (b: Uint8Array | null) => new TextDecoder().decode(b ?? new Uint8Array());
@@ -52,6 +52,14 @@ describe("adding a profile", () => {
     expect(decodeKeyMapping(board.layers[1][0])![2][1]).toBe(17); // Q is Q again
     expect(decodeKeyMapping(board.layers[1][1])![1][1]).toBe(200);
     expect(new Set((await new WootingOps(board, 1).readColors()).flat())).toEqual(new Set([0xffff]));
+  });
+  test("a clean one has Tachyon off in both places the keyboard keeps it", async () => {
+    const board = board60HE();
+    const with9 = [[5, 1], [9, 1]].reduce((k, [f, v]) => setVarint(k, f, v), getBytes(board.get(0x27, 0)!, 1)!);
+    board.set(0x27, 0, setBytes(board.get(0x27, 0)!, 1, with9));
+    await new WootingOps(board, 0).addProfile("Clean", "clean");
+    const kbase = getBytes(board.get(0x27, 1)!, 1)!;
+    expect([getVarint(kbase, 5), getVarint(kbase, 9)]).toEqual([0, 0]);
   });
   test("then it can be switched to, runs, and is edited on its own", async () => {
     const board = board60HE(), ops = new WootingOps(board, 0);

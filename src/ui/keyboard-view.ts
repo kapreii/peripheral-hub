@@ -452,9 +452,9 @@ const DIAGNOSTICS = `<details class="diag"><summary>Diagnostics</summary>
 <button data-action="copy-diag">Copy diagnostics</button><textarea readonly rows="10" aria-label="Diagnostics log"></textarea></details>`;
 
 function notRunning(r: RunningNow): string {
-  const light = r.brightness === null ? "" : ` and the lights at ${r.brightness} %`;
+  const what = [r.tachyon === null ? "" : `Tachyon mode ${r.tachyon ? "on" : "off"}`, r.brightness === null ? "" : `the lights at ${r.brightness} %`].filter(Boolean).join(" and ") || "other actuation or Rapid Trigger settings";
   return `<div class="ask" role="status"><b>Your keyboard isn't using everything saved in this profile.</b>
-<p>Right now it runs with Tachyon mode ${r.tachyon ? "on" : "off"}${light}.</p>
+<p>Right now it runs with ${what}.</p>
 <div class="chips"><button class="primary" data-action="use-saved">Use the saved settings</button><button data-action="keep-running">Keep it as it is now</button></div></div>`;
 }
 

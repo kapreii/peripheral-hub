@@ -81,10 +81,16 @@ export function keyboardData(r: KeyboardReads): KeyboardData {
     profileNames: r.slots ? Array.from({ length: r.slots }, (_, i) => r.status.profileNames[i] ?? null) : r.status.profileNames,
     canAddProfiles: !!r.slots,
     activeProfile: r.status.activeProfile,
-    // KBase field 5 = Wootility's tachyonModeEnabled; protobuf omits it when false.
-    tachyon: r.status.analogProfile ? (fields.find((f) => f.field === 5)?.value ?? 0) === 1 : null,
+    tachyon: r.status.analogProfile ? tachyonMode((n) => fields.find((f) => f.field === n)?.value) > 0 : null,
   };
 }
+
+/**
+ * The Tachyon mode a keyboard profile (KBase) really has: 0 off, 1 on, higher ones are Wootility's special modes. Field 5
+ * is the flag `tachyonModeEnabled`, left out when false; field 9 is `tachyonMode`, which newer firmware goes by. A flag
+ * with mode 0 runs without Tachyon, and older firmware has no mode at all.
+ */
+export const tachyonMode = (field: (n: number) => number | null | undefined) => (field(5) === 1 ? field(9) ?? 1 : 0);
 
 export function brightnessRaw(percent: number): number {
   return Math.round((Math.min(100, Math.max(0, percent)) / 100) * 255);

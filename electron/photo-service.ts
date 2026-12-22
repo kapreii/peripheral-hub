@@ -10,6 +10,8 @@ export type Fetch = (url: string) => Promise<{ url: string; bytes: Uint8Array }>
 
 const MAX_BYTES = 8_000_000;
 const FRESH_MS = 30 * 86_400_000;
+/** Width of the copies that are asked for: enough for a keyboard across a 4K screen. */
+const WIDTH = 2560;
 
 /** Goes by the file's first bytes, never by what a server calls it. SVG is left out: it can carry scripts. */
 export function imageType(b: Uint8Array): "image/png" | "image/jpeg" | "image/webp" | null {
@@ -42,17 +44,18 @@ export function createPhotoService(dir: string, fetch: Fetch, now: () => number 
   }
 
   async function picture(url: string): Promise<Uint8Array | null> {
-    const path = file("photo", url), kept = await read(path);
+    const path = file("photo", url, `${WIDTH}`), kept = await read(path);
     if (kept) return kept;
     try {
-      // Shopify makes a smaller copy on request; 1200 px is plenty on a screen.
+      // Shopify makes a smaller copy on request; without one, some originals are 5000 px wide.
       const small = new URL(url);
-      if (small.hostname === "cdn.shopify.com") small.searchParams.set("width", "1200");
+      if (small.hostname === "cdn.shopify.com") small.searchParams.set("width", `${WIDTH}`);
       const got = await fetch(small.href);
       if (!photoHostAllowed(got.url) || got.bytes.length > MAX_BYTES || !imageType(got.bytes)) return null;
       await save(path, got.bytes);
+      await rm(file("photo", url), { force: true }); // the smaller copy from before 0.11
       return got.bytes;
-    } catch { return null; }
+    } catch { return read(file("photo", url)); }
   }
 
   return {

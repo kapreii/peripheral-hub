@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, test } from "vitest";
 import { renderKeyboardSection, type KeyboardData, type KeyboardUi } from "../src/ui/keyboard-view.ts";
@@ -321,6 +322,35 @@ describe("adding and deleting profiles", () => {
   });
 });
 
+describe("profiles saved in the hub", () => {
+  const saved = [{ id: "a", name: "Ranked", savedAt: Date.UTC(2026, 11, 22, 12) }, { id: "b", name: "main", savedAt: Date.UTC(2026, 11, 20, 12) }];
+  const one = { profileNames: ["main"], activeProfile: 0, canAddProfiles: true };
+  test("the profile is saved with one button, without making a file", () => {
+    show(data(one), ui({ tab: "profiles", saved: [] }));
+    expect(q('[data-action="profile-save"]')?.textContent).toMatch(/Save this profile/);
+    expect(q(".saved-list")).toBeNull();
+  });
+  test("each saved one can be loaded, added next to the others, made into a file, or deleted", () => {
+    show(data(one), ui({ tab: "profiles", saved }));
+    expect(qa(".saved-list li b").map((b) => b.textContent)).toEqual(["Ranked", "main"]);
+    for (const a of ["saved-load-ask", "saved-add", "saved-file", "saved-delete-ask"]) expect(qa(`[data-action="${a}"]`).map((b) => b.dataset.id), a).toEqual(["a", "b"]);
+    show(data({ ...one, profileNames: ["a", "b", "c", "d"] }), ui({ tab: "profiles", saved })); expect(q('[data-action="saved-add"]')).toBeNull(); // no room for a fifth
+  });
+  test("saving under a name that is taken asks: replace it or keep both", () => {
+    show(data(one), ui({ tab: "profiles", saved, confirmSave: "b" }));
+    expect(q('.ask [data-action="profile-save-over"]')!.dataset.id).toBe("b"); expect(q('.ask [data-action="profile-save-new"]')).not.toBeNull();
+  });
+  test("loading replaces what is on the keyboard, and deleting can't be undone, so both ask", () => {
+    show(data(one), ui({ tab: "profiles", saved, confirmLoad: "a" }));
+    expect(q(".saved-list .ask")?.textContent).toMatch(/Replace everything in "main" with "Ranked"/); expect(q('[data-action="saved-load"]')!.dataset.id).toBe("a");
+    show(data(one), ui({ tab: "profiles", saved, confirmForget: "a" })); expect(q('[data-action="saved-delete"]')!.dataset.id).toBe("a");
+  });
+  test("the keyboard running something else can be put right in both directions", () => {
+    show(data({ running: { tachyon: false, brightness: 0 } }), ui());
+    expect(qa(".kb-main > .ask [data-action]").map((b) => b.dataset.action)).toEqual(["use-saved", "keep-running"]);
+  });
+});
+
 describe("remap restore and drag selection hints", () => {
   test("the Remap tab says that right-click puts a key back", () => {
     show(data(), ui({ tab: "remap" }));
@@ -455,4 +485,14 @@ describe("newer settings", () => {
     expect(q('[data-action="profile-copy"]')!.dataset.slot).toBe("2");
     expect(q(".panel")!.textContent).toMatch(/replace/i);
   });
+});
+
+test("the spring closes its gaps when pushed, and its wire keeps its thickness", () => {
+  show(data(), ui());
+  expect(qa(".sw-spring path").map((p) => p.getAttribute("class"))).toEqual(["behind", "gap", "wire"]);
+  const css = readFileSync("src/styles.css", "utf8");
+  expect(css).toMatch(/\.sw-spring path \{ vector-effect: non-scaling-stroke; \}/);
+  // Five turns of 2.9 px wire still fit between the seat and the magnet with the key all the way down.
+  const squeezed = 98 * (1 - Number(/scaleY\(calc\(1 - var\(--d\) \* (\.\d+)\)\)/.exec(css)![1]));
+  expect(squeezed).toBeGreaterThan(5 * 2.9); expect(squeezed).toBeLessThan(20);
 });

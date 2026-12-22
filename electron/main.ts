@@ -1,12 +1,13 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
-import { fits, keepsRunning, merge, parse, startsHidden, STARTUP_ARG, type AppSettings } from "./app-settings.ts";
+import { fits, keepsRunning, merge, startsHidden, STARTUP_ARG, type AppSettings } from "./app-settings.ts";
 import { allowHidDevice, isAppPage, pickHidDevice } from "./device-policy.ts";
 import { createPhotoService } from "./photo-service.ts";
+import { createProfileLibrary } from "./profile-library.ts";
+import { readSettings, writeSafely } from "./settings-file.ts";
 import { createUpdater } from "./updater.ts";
 import { createFirmwareService } from "../src/core/firmware-service.ts";
 
@@ -77,7 +78,7 @@ const settingsFile = () => join(app.getPath("userData"), "settings.json");
 let settings: AppSettings;
 function save(change: unknown) {
   settings = merge(settings, change);
-  try { writeFileSync(settingsFile(), JSON.stringify(settings, null, 1)); } catch (e) { console.error("settings:", (e as Error).message); }
+  try { writeSafely(settingsFile(), JSON.stringify(settings, null, 1)); } catch (e) { console.error("settings:", (e as Error).message); }
 }
 const login = { path: process.execPath, args: [STARTUP_ARG] };
 /** What the settings screen shows. Windows is asked every time, since the switch also exists in Task Manager. */
@@ -207,15 +208,20 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     Menu.setApplicationMenu(null);
-    let text: string | null = null;
-    try { text = readFileSync(settingsFile(), "utf8"); } catch { /* first start */ }
-    settings = parse(text);
+    settings = readSettings(settingsFile());
+    // Asked for before the page draws anything, so it never shows in another theme first.
+    ipcMain.on("look:get", (e) => { e.returnValue = settings.look; });
 
     ipcMain.handle("firmware:wooting", () => firmware.latest());
     ipcMain.handle("devices:list", () => rawDevices());
     const photos = createPhotoService(join(app.getPath("userData"), "photos"), fetchPublic);
     ipcMain.handle("photo:get", (_e, q) => photos.get(q));
     ipcMain.handle("photo:own", (_e, q, data) => photos.setOwn(q, data));
+    const library = createProfileLibrary(join(app.getPath("userData"), "keyboard-profiles.json"));
+    ipcMain.handle("profiles:list", () => library.list());
+    ipcMain.handle("profiles:get", (_e, id) => library.get(id));
+    ipcMain.handle("profiles:save", (_e, profile, over) => library.save(profile, over));
+    ipcMain.handle("profiles:remove", (_e, id) => library.remove(id));
     ipcMain.handle("settings:get", () => settingsView());
     ipcMain.handle("settings:save", (_e, change) => {
       if (typeof change?.openAtLogin === "boolean") app.setLoginItemSettings({ ...login, openAtLogin: change.openAtLogin });

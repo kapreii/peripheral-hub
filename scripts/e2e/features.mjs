@@ -32,6 +32,7 @@ try {
   await open();
   // ---- live travel
   // The home screen is a still picture. Everything that could move it is tried while the page counts what happens.
+  await pg.waitForFunction(() => { const p = [...document.querySelectorAll("img[data-fit]")]; return p.length > 1 && p.every((i) => i.src !== i.dataset.fit); }, { timeout: 15000 }); await wait(300); // the pictures have their final size
   await pg.evaluate(() => { window.__n = { frames: 0, changes: 0, listeners: 0 }; const raf = requestAnimationFrame; window.requestAnimationFrame = (f) => { __n.frames++; return raf(f); };
     new MutationObserver((m) => { __n.changes += m.length; }).observe(document.getElementById("app"), { subtree: true, childList: true, attributes: true, characterData: true }); });
   await pg.mouse.move(700, 65); await wait(300);
@@ -43,7 +44,7 @@ try {
   // Pointing at a device lifts it and turns its light up; its text does nothing.
   const pose = (d) => pg.evaluate((d) => { const b = document.querySelector(`.device.${d}`), m = new DOMMatrix(getComputedStyle(b.firstElementChild).transform); return [m.m42, m.a, Number(getComputedStyle(b, "::before").opacity)]; }, d);
   for (const d of ["keyboard", "mouse"]) {
-    await pg.mouse.move(700, 65); await wait(350); const low = await pose(d); await pg.hover(`.device.${d}`); await wait(350); const high = await pose(d);
+    await pg.mouse.move(700, 65); await wait(600); const low = await pose(d); await pg.hover(`.device.${d}`); await wait(600); const high = await pose(d);
     check(`home: pointing at the ${d} lifts it and turns up its light`, low[0] === 0 && high[0] < -4 && high[1] > 1.01 && high[2] > low[2], `${low} -> ${high}`);
     await pg.click(`[data-tile="${d}"] .name`); await pg.click(`[data-tile="${d}"] .facts`); check(`home: the ${d}'s text opens nothing`, (await pg.$(".desk")) !== null);
   }
@@ -124,7 +125,14 @@ try {
   await click('[data-action="profile-copy-ask"][data-slot="2"]'); await click('[data-action="profile-copy"]');
   const copied = await saved(), same = await pg.evaluate(() => [0x27, 0x31, 0x3d, 0x24].map((c) => String(__board.get(c, 1)) === String(__board.get(c, 2))).concat(String(__board.get(0x27, 0)) !== String(__board.get(0x27, 1))));
   check("copy a profile: the target matches, the others stay", copied === true && same.every(Boolean), `${copied} ${same}`);
-  // Backup: catch the file, change something, put it back.
+  // Saved in the hub: save, change something, load it again, then keep a second one next to it.
+  const kept = () => pg.$$eval(".saved-list li b", (b) => b.map((x) => x.textContent)), message = async (re) => { await pg.waitForFunction((r) => new RegExp(r).test(document.querySelector(".toast")?.textContent ?? ""), { timeout: 15000 }, re.source); };
+  await click('[data-action="profile-save"]'); await message(/saved in the hub/); check("a profile is saved in the hub with one press", (await kept()).join() === "Aim lab", (await kept()).join());
+  await click('[data-tab="actuation"]'); await set('input[type="range"][data-edit="actuation"]', 2.1); await saved(); await click('[data-tab="profiles"]');
+  await click('[data-action="profile-save"]'); await click('[data-action="profile-save-new"]'); await wait(2500); check("keep both makes a second one", (await kept()).length === 2);
+  { const older = await pg.$$eval('[data-action="saved-load-ask"]', (b) => b.at(-1).dataset.id); await click(`[data-action="saved-load-ask"][data-id="${older}"]`); await click('[data-action="saved-load"]'); const t = await saved(); await click('[data-tab="actuation"]'); check("loading it brings the old settings back", t === true && (await val('input[type="range"][data-edit="actuation"]')) === "4", `${t} ${await val('input[type="range"][data-edit="actuation"]')}`); await click('[data-tab="profiles"]');
+    await click(`[data-action="saved-delete-ask"][data-id="${older}"]`); await click('[data-action="saved-delete"]'); await wait(300); check("and it can be deleted", (await kept()).length === 1); }
+  // A file: catch it, change something, put it back.
   await pg.evaluate(() => { const o = URL.createObjectURL; URL.createObjectURL = (x) => { x.text().then((t) => { window.__file = t; }); return o(x); }; });
   await click('[data-action="profile-export"]'); await pg.waitForFunction(() => window.__file, { timeout: 15000 });
   await click('[data-tab="actuation"]'); await set('input[type="range"][data-edit="actuation"]', 1.3); await saved();
@@ -133,7 +141,7 @@ try {
   const fs = await import("node:fs"); fs.writeFileSync("/tmp/backup.json", await pg.evaluate(() => window.__file));
   await chooser.accept(["/tmp/backup.json"]); await pg.waitForSelector('[data-action="profile-import-yes"]');
   await click('[data-action="profile-import-yes"]'); const back = await saved(); await click('[data-tab="actuation"]');
-  check("restore a backup file", back === true && (await val('input[type="range"][data-edit="actuation"]')) === "4", `${back} ${await val('input[type="range"][data-edit="actuation"]')}`);
+  check("open a profile file", back === true && (await val('input[type="range"][data-edit="actuation"]')) === "4", `${back} ${await val('input[type="range"][data-edit="actuation"]')}`);
 
   // ---- mouse
   await click('[data-action="home"]'); await click('[data-action="open-mouse"]'); await pg.waitForSelector('[data-edit="clickDebounce"]');
@@ -178,21 +186,30 @@ try {
   check("the key tester shows a press and remembers it", g === 1 && (await pg.$eval('[data-code="KeyG"]', (e) => e.classList.contains("seen") && !e.classList.contains("pressing"))));
 
   // ---- photos and the desk mat
-  const cog = async () => { await click('[data-action="settings"]'); await pg.waitForSelector('[data-action="settings-back"]'); }, uncog = async () => { await click('[data-action="settings-back"]'); await wait(250); };
+  const cog = async () => { await click('[data-action="settings"]'); await pg.waitForSelector(".settings"); }, uncog = async (to = "home") => { await click(`[data-action="${to}"]`); await wait(250); };
   await open("?only"); await pg.waitForSelector('[data-tile="keyboard"] img'); await pg.waitForSelector('[data-tile="mouse"] img');
   check("the mouse starts out black, even when the shop shows another color first", (await pg.evaluate(() => __photos.find((p) => /Lycan/.test(p.name)).color)) === "Black");
   await click('[data-action="open-mouse"]'); await pg.waitForSelector('.ms-stage select[data-edit="photoColor"]');
   const there = () => pg.$eval(".ms-stage img", (e) => e.src), was = await there();
   await pg.select('.ms-stage select[data-edit="photoColor"]', "Violet"); await pg.waitForFunction((b) => document.querySelector(".ms-stage img").src !== b, { timeout: 5000 }, was);
   check("the color can be changed on the mouse screen itself", (await val('.ms-stage select[data-edit="photoColor"]')) === "Violet"); await wait(300);
-  await cog(); check("the cog also opens from a device's screen, with the same color shown", (await val('select[data-edit="photoColor"][data-id="mouse"]')) === "Violet");
-  await uncog(); check("Back returns to where you were", (await pg.$(".ms-stage")) !== null);
+  await cog(); check("the settings also open from a device's screen, with the same color shown", (await val('select[data-edit="photoColor"][data-id="mouse"]')) === "Violet");
+  await uncog("open-mouse"); check("the bar leads straight back to the mouse", (await pg.$(".ms-stage")) !== null);
+  // ---- the bar on the left
+  const left = (sel) => pg.$eval(sel, (e) => Math.round(e.getBoundingClientRect().left)), shows = () => pg.$eval(".rail", (e) => getComputedStyle(e).visibility === "visible" && e.getBoundingClientRect().right > 50);
+  { const burger = await left(".burger"), page = await left("h1"); await click(".burger"); await wait(500); const shut = [await shows(), await left("h1"), await left(".burger")];
+    check("the menu button slides the bar away, gives the page its room, and stays put", !shut[0] && shut[1] < page - 150 && shut[2] === burger, shut.join(" "));
+    await pg.reload(); await pg.waitForSelector('[data-tile="mouse"] img'); check("the bar stays away after a restart", !(await shows()));
+    await click(".burger"); await wait(40); const mid = await pg.$eval(".rail", (e) => e.getBoundingClientRect().left); await wait(450); check("and slides back in", mid < -5 && (await shows()) && (await left(".rail")) === 0, `${mid}`);
+    await pg.setViewport({ width: 800, height: 800 }); await wait(400); check("in a narrow window it starts closed", !(await shows()));
+    await click(".burger"); await wait(450); const over = await shows() && (await left("h1")) < 200; await click('.rail [data-action="open-mouse"]'); await wait(450); check("there it lies over the page, and closes once you pick something", over && !(await shows()) && (await pg.$(".ms-stage")) !== null);
+    await click(".burger"); await wait(400); await pg.keyboard.press("Escape"); await wait(400); check("Escape closes it too", !(await shows())); await pg.setViewport({ width: 1340, height: 920 }); await wait(300); }
   // ---- themes and the desk
   await cog();
   const css = (n) => pg.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), n), start = [await css("--accent"), await css("--s3")];
   await click('[data-theme="ember"]'); const ember = [await css("--accent"), await css("--s3"), await css("--bg-top")];
   check("a theme changes the controls and the desk together", ember[0] !== start[0] && ember[1] !== start[1], ember.join(" "));
-  check("the window's own ground color goes along, so opening it doesn't flash", (await pg.evaluate(() => __saved.at(-1).ground)) === ember[2]);
+  check("the program's own file gets every choice, with the ground color for the next start", await pg.evaluate((g) => { const c = __saved.at(-1); return c.ground === g && c.look.mat === "ember" && c.look.colors["G-Wolves Lycan 8K"] === "Violet"; }, ember[2]), JSON.stringify(await pg.evaluate(() => __saved.at(-1))));
   await click('[data-desk="infected"]'); const mixed = [await css("--accent"), await css("--s3")];
   check("another desk leaves the theme alone", mixed[0] === ember[0] && mixed[1] !== ember[1], mixed.join(" "));
   await click('[data-theme="frost"]'); check("and stays when the theme changes", (await css("--s3")) === mixed[1] && (await css("--accent")) !== ember[0]);
@@ -200,6 +217,17 @@ try {
   const mine = await css("--s3"); await pg.reload(); await pg.waitForSelector('[data-tile="mouse"] img'); await wait(300);
   check("theme, desk and mouse color are remembered after a restart", (await css("--s3")) === mine && (await pg.evaluate(() => document.documentElement.dataset.theme)) === "frost" && (await pg.evaluate(() => __photos.find((p) => /Lycan/.test(p.name)).color)) === "Violet");
   await cog(); await click('[data-desk=""]'); check("Same as theme puts it back", (await css("--s3")) !== mine && (await pg.$('[data-desk=""][aria-pressed="true"]')) !== null);
+  // ---- a theme of your own, glow, text size
+  await click('[data-theme="custom"]'); await set('[data-edit="customGround"]', "#402020"); await set('[data-edit="customAccent"]', "#33ddaa"); const mineToo = [await css("--accent"), await css("--panel")];
+  await click('[data-action="glow"][data-glow="off"]'); check("no glow", await pg.evaluate(() => document.documentElement.hasAttribute("data-no-glow")));
+  await set('[data-edit="glowColor"]', "#ff8800"); check("your own glow color", (await css("--glow-color")) === "#ff8800" && !(await pg.evaluate(() => document.documentElement.hasAttribute("data-no-glow"))));
+  const px = () => pg.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize)), normal = await px();
+  await set('input[type="range"][data-edit="textSize"]', 150); const large = await px(); check("text size", Math.abs(large / normal - 1.5) < 0.01, `${normal} -> ${large}`); await wait(200);
+  for (const s of ["bold", "calm"]) { await click(`label:has([data-edit="${s}"])`); await wait(80); }
+  await pg.reload(); await pg.waitForSelector('[data-tile="mouse"] img');
+  check("all of it is remembered after a restart", (await css("--accent")) === mineToo[0] && (await css("--panel")) === mineToo[1] && (await css("--glow-color")) === "#ff8800" && (await px()) === large && (await pg.evaluate(() => document.documentElement.hasAttribute("data-bold") && document.documentElement.hasAttribute("data-calm"))));
+  await pg.hover(".device.keyboard"); await wait(30); check("with movement off the picture is up at once", (await pose("keyboard"))[0] < -4); await pg.mouse.move(700, 65);
+  await click(".burger"); await wait(100); await cog(); await set('input[type="range"][data-edit="textSize"]', 100); await wait(200); for (const s of ["bold", "calm"]) { await click(`label:has([data-edit="${s}"])`); await wait(80); }
   // ---- starting and closing
   const app = () => pg.evaluate(() => ({ ...__app }));
   check("starting hidden waits for starting with Windows", await pg.$eval('[data-edit="startHidden"]', (e) => e.disabled));

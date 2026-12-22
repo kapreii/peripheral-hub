@@ -10,8 +10,12 @@ export interface AppSettings {
   ground: string;
   /** Where the window was. */
   bounds: Bounds | null;
+  /** Everything chosen about how the hub looks. The page checks each choice (src/ui/look.ts); null until it saved some. */
+  look: Record<string, unknown> | null;
 }
-export const DEFAULTS: AppSettings = { closeToTray: false, startHidden: false, ground: "#18131f", bounds: null };
+export const DEFAULTS: AppSettings = { closeToTray: false, startHidden: false, ground: "#18191b", bounds: null, look: null };
+/** The page can't fill the disk with it. */
+const LOOK_MAX = 16_000;
 /** Windows passes this along when it starts the hub, so a start by hand always opens the window. */
 export const STARTUP_ARG = "--startup";
 
@@ -26,6 +30,7 @@ export function merge(now: AppSettings, change: unknown): AppSettings {
   if (typeof change.startHidden === "boolean") next.startHidden = change.startHidden;
   if (typeof change.ground === "string" && /^#[0-9a-f]{6}$/.test(change.ground)) next.ground = change.ground;
   if (isBounds(change.bounds)) { const { x, y, width, height } = change.bounds; next.bounds = { x, y, width, height }; }
+  if (isObject(change.look) && JSON.stringify(change.look).length <= LOOK_MAX) next.look = JSON.parse(JSON.stringify(change.look));
   return next;
 }
 export function parse(text: string | null): AppSettings {

@@ -62,6 +62,12 @@ export interface KeyboardUi {
   confirmCopy?: number | null;
   /** Name of the chosen backup file's profile, waiting for a yes. */
   confirmImport?: string | null;
+  /** Profiles kept in the hub, newest first; missing outside the desktop program. */
+  saved?: readonly { id: string; name: string; savedAt: number }[];
+  /** The saved one of the same name, waiting for "replace" or "keep both"; one waiting to be loaded; one to be deleted. */
+  confirmSave?: string | null;
+  confirmLoad?: string | null;
+  confirmForget?: string | null;
   /** The form for a new profile is open. */
   newProfile?: boolean;
   /** The name typed there so far. */
@@ -193,6 +199,16 @@ const mixed = (values: readonly unknown[]) => new Set(values).size > 1
 /** Starting points: how far down the key registers. */
 const ACTUATION_PRESETS: [number, string][] = [[0.1, "Instant"], [0.5, "Fast"], [1.2, "Balanced"], [2, "Typing"], [4, "Bottom only"]];
 
+/**
+ * The spring from y 238 (seat) up to 140 (where the magnet rests on it), in five turns. Each turn has a half in front
+ * and one behind. Pushing it down closes the gaps between the turns; the wire keeps its thickness (vector-effect).
+ */
+const SPRING = (() => {
+  const turns = 5, high = 98 / turns, y = (i: number) => Math.round((238 - i * high) * 10) / 10;
+  const front = Array.from({ length: turns }, (_, i) => `M67 ${y(i)}L113 ${y(i + 0.5)}`).join(""), back = Array.from({ length: turns }, (_, i) => `M113 ${y(i + 0.5)}L67 ${y(i + 1)}`).join("");
+  return `<g class="sw-spring"><path class="behind" d="${back}"/><path class="gap" d="${front}"/><path class="wire" d="${front}"/></g>`;
+})();
+
 /** The switch cut open: it follows the key that is being pressed. 0-4 mm is 80 drawing units (live/painter.ts moves it). */
 function livePanel(data: KeyboardData, ui: KeyboardUi): string {
   const a = ((ui.selection.length ? data.actuation[ui.selection[0]] : null) ?? data.baseActuationMm ?? 0) / 4;
@@ -204,7 +220,7 @@ function livePanel(data: KeyboardData, ui: KeyboardUi): string {
 <g class="sw-ruler">${ticks}</g>
 <rect class="sw-pcb" x="14" y="246" width="152" height="12" rx="3"/><rect class="sw-sensor" x="74" y="240" width="32" height="8" rx="2"/>
 <path class="sw-back" d="M34 132h112v108H34z"/>
-<path class="sw-spring" d="M66 238l48-9-48-9 48-9-48-9 48-9-48-9 48-9-48-9 48-9-48-9 48-8"/>
+${SPRING}
 <g class="sw-move"><rect class="sw-stem" x="76" y="42" width="28" height="98" rx="4"/><rect class="sw-magnet" x="76" y="124" width="28" height="16" rx="3"/>
 <path class="sw-cap" d="M44 8h92c5 0 8 2 9 7l7 23c1 4-1 6-5 6H33c-4 0-6-2-5-6l7-23c1-5 4-7 9-7z"/><path class="sw-cap-top" d="M50 11h80c4 0 6 2 7 5l3 12H40l3-12c1-3 3-5 7-5z"/><path class="sw-pointer" d="M152 44l14-6v12z"/></g>
 <path class="sw-front" d="M34 126h36v14h40v-14h36v106c0 5-3 8-8 8H42c-5 0-8-3-8-8z"/>
@@ -380,6 +396,20 @@ ${select("rgbEffect", "Effect", RGB_EFFECTS, data.rgb.effect ?? "static", data.t
 ${options ? `<div class="options">${options}</div>` : ""}`;
 }
 
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+/** Profiles in the hub itself: more than the keyboard can hold, and no files to look after. */
+function savedProfiles(now: string, ui: KeyboardUi, room: boolean, yesNo: (question: string, yes: string, cancel: string) => string): string {
+  if (!ui.saved) return "";
+  const same = ui.saved.find((p) => p.id === ui.confirmSave);
+  const button = same ? yesNo(`The hub already has a "${esc(same.name)}".`, `<button class="primary" data-action="profile-save-over" data-id="${esc(same.id)}">Replace it</button><button data-action="profile-save-new">Keep both</button>`, "profile-ask-cancel")
+    : `<div class="chips"><button class="primary" data-action="profile-save">Save this profile</button></div>`;
+  const rows = ui.saved.map((p) => `<li><span><b>${esc(p.name)}</b><span class="small">${DAY.format(p.savedAt)}</span></span>${
+    ui.confirmLoad === p.id ? yesNo(`Replace everything in "${esc(now)}" with "${esc(p.name)}"?`, `<button class="primary" data-action="saved-load" data-id="${esc(p.id)}">Yes, load it</button>`, "profile-ask-cancel")
+    : ui.confirmForget === p.id ? yesNo(`Delete "${esc(p.name)}" from the hub?`, `<button class="primary" data-action="saved-delete" data-id="${esc(p.id)}">Yes, delete it</button>`, "profile-ask-cancel")
+    : `<span class="chips"><button class="chip" data-action="saved-load-ask" data-id="${esc(p.id)}">Load</button>${room ? `<button class="chip" data-action="saved-add" data-id="${esc(p.id)}">Add as a new profile</button>` : ""}<button class="chip" data-action="saved-file" data-id="${esc(p.id)}">Save as a file</button><button class="chip" data-action="saved-delete-ask" data-id="${esc(p.id)}">Delete</button></span>`}</li>`).join("");
+  return `<h3>Saved in the hub</h3><p>Keeps everything in this profile, as many as you like. The keyboard itself holds ${MAX_PROFILES}.</p>${button}${rows ? `<ul class="saved-list">${rows}</ul>` : ""}`;
+}
+
 function profilesPanel(data: KeyboardData, ui: KeyboardUi): string {
   const name = (i: number) => data.profileNames[i] ?? `Profile ${i + 1}`;
   const chips = data.profileNames.map((_, i) =>
@@ -394,9 +424,10 @@ ${typeof ui.confirmCopy === "number"
 ${!data.canAddProfiles || count < 2 ? "" : ui.confirmDelete
     ? yesNo(`Delete "${esc(name(now))}"? Its settings are gone for good, unless you saved a backup file.`, `<button class="primary" data-action="profile-delete" data-slot="${now}">Yes, delete it</button>`, "profile-ask-cancel")
     : `<div class="chips"><button data-action="profile-delete-ask">Delete this profile</button></div>`}
-<h3>Backup</h3><p>Save this profile to a file: actuation, Rapid Trigger, remaps, advanced keys, colors and gamepad settings.</p>
-${ui.confirmImport ? yesNo(`Replace everything in "${esc(name(now))}" with the backup "${esc(ui.confirmImport)}"?`, `<button class="primary" data-action="profile-import-yes">Yes, replace it</button>`, "profile-ask-cancel")
-    : `<div class="chips"><button data-action="profile-export">Save backup file</button><button data-action="profile-import">Restore from a file</button></div>`}`;
+${savedProfiles(name(now), ui, !!data.canAddProfiles && count < MAX_PROFILES, yesNo)}
+<h3>As a file</h3><p>For another PC, or to share. It holds actuation, Rapid Trigger, remaps, advanced keys, colors and gamepad settings.</p>
+${ui.confirmImport ? yesNo(`Replace everything in "${esc(name(now))}" with "${esc(ui.confirmImport)}" from the file?`, `<button class="primary" data-action="profile-import-yes">Yes, replace it</button>`, "profile-ask-cancel")
+    : `<div class="chips"><button data-action="profile-export">Save as a file</button><button data-action="profile-import">Open a file</button></div>`}`;
   const board = !g ? "" : `<h3>Whole keyboard, every profile</h3>
 ${g.dimMinutes === null ? "" : slider("dimMinutes", "Dim the lights after", 1, 120, 1, g.dimMinutes, "min")}
 ${g.offMinutes === null ? "" : slider("offMinutes", "Turn the lights off after", 1, 120, 1, g.offMinutes, "min")}
@@ -424,7 +455,7 @@ function notRunning(r: RunningNow): string {
   const light = r.brightness === null ? "" : ` and the lights at ${r.brightness} %`;
   return `<div class="ask" role="status"><b>Your keyboard isn't using everything saved in this profile.</b>
 <p>Right now it runs with Tachyon mode ${r.tachyon ? "on" : "off"}${light}.</p>
-<div class="chips"><button class="primary" data-action="use-saved">Use the saved settings</button></div></div>`;
+<div class="chips"><button class="primary" data-action="use-saved">Use the saved settings</button><button data-action="keep-running">Keep it as it is now</button></div></div>`;
 }
 
 export function renderKeyboardSection(data: KeyboardData, ui: KeyboardUi): string {

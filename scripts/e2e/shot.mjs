@@ -8,7 +8,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const press = (sel) => pg.$eval(sel, (e) => e.click());
 const shot = (name) => pg.screenshot({ path: `${out}/${name}.png` });
 await pg.goto("http://127.0.0.1:8765/scripts/e2e/e2e.html?nophotos"); await wait(2200); await shot("home");
-await press('[data-action="settings"]'); await wait(300); await shot("settings"); await press('[data-action="settings-back"]');
+await press('[data-action="settings"]'); await wait(300); await shot("settings"); 
 await press('[data-action="open-mouse"]'); await wait(700); await shot("mouse");
 await press('[data-action="home"]'); await press('[data-action="open-keyboard"]'); await wait(1200);
 for (const m of [0x61, 0x62, 0x63, 0x42]) await press(`.kb .key[data-matrix="${m}"]`);

@@ -1,8 +1,8 @@
-// The desk on the home screen: a mat with your devices lying on it. It is one still picture. Nothing on it
-// follows the keys or the pointer, so it costs nothing while you type, play or move the mouse.
+// Your devices as pictures, for the home screen and the corners of other screens. They are still pictures: nothing on
+// the home screen follows the keys or the pointer, so it costs nothing while you type, play or move the mouse.
 import { WOOTING_60HE_LAYOUT } from "../drivers/wooting/layout.ts";
 import { esc, MOUSE_3D } from "./parts.ts";
-import { deskVars, THEMES, themeVars, type DeskChoice, type ThemeId } from "./themes.ts";
+import { deskVars, glowOf, isColor, THEMES, themeVars, type Custom, type DeskChoice, type GlowChoice, type ThemeId } from "./themes.ts";
 
 export interface PhotoView {
   /** Address inside the hub (blob:), never a website's. */
@@ -16,20 +16,10 @@ export interface PhotoView {
   own: boolean;
 }
 
-const image = (p: PhotoView) => `<img src="${esc(p.src)}" width="${p.w}" height="${p.h}" alt="" decoding="sync" draggable="false">`;
+const image = (p: PhotoView) => `<img src="${esc(p.src)}" data-fit="${esc(p.src)}" width="${p.w}" height="${p.h}" alt="" decoding="sync" draggable="false">`;
 
-/** Six sheets of paper, cut in waves and stacked, in the theme's colors. One drawing. */
-export const matArt = (() => {
-  const W = 1400, H = 520, n = 28;
-  const sheets = Array.from({ length: 6 }, (_, i) => {
-    const y = (x: number) => H * (0.02 + i * 0.2) + (0.5 - x / W) * H * 0.62 + Math.sin(x / (170 + i * 26) + i * 1.9) * (30 + i * 5) + Math.sin(x / 83 + i) * 7;
-    const at = Array.from({ length: n + 1 }, (_, k) => { const x = (k / n) * (W + 80) - 40; return [Math.round(x), Math.round(y(x))]; });
-    let d = `M${at[0][0]} ${at[0][1]}`;
-    for (let k = 1; k < at.length - 1; k++) d += `Q${at[k][0]} ${at[k][1]} ${(at[k][0] + at[k + 1][0]) / 2} ${(at[k][1] + at[k + 1][1]) / 2}`;
-    return `<path class="edge" d="${d}"/><path d="${d}V${H + 60}H-40z" style="fill:var(--s${i + 1})"/><path class="rim" d="${d}"/>`;
-  }).join("");
-  return `<svg class="mat" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${sheets}</svg>`;
-})();
+/** A small picture of a device. Photos are dark devices on nothing, so they get a lit piece of the desk behind them. */
+export const thumb = (p: PhotoView): string => `<span class="thumb-photo">${p.cutout ? `<span class="fitted" style="aspect-ratio:${p.w}/${p.h};--ar:${p.w / p.h}">${image(p)}</span>` : `<img src="${esc(p.src)}" alt="" decoding="sync">`}</span>`;
 
 /** The 60HE from above, for when there is no photo. */
 const KEYBOARD = (() => {
@@ -46,7 +36,7 @@ const KEYBOARD = (() => {
 export const keyboardArt = (photo: PhotoView | null): string => (photo ? still(photo) : KEYBOARD);
 
 function still(p: PhotoView, cls = "still"): string {
-  return p.cutout ? `<span class="${cls}" style="aspect-ratio:${p.w}/${p.h}" aria-hidden="true">${image(p)}</span>` : `<span class="print" aria-hidden="true">${image(p)}</span>`;
+  return p.cutout ? `<span class="${cls}" style="aspect-ratio:${p.w}/${p.h};--ar:${p.w / p.h};--natural:${p.h}px" aria-hidden="true">${image(p)}</span>` : `<span class="print" aria-hidden="true">${image(p)}</span>`;
 }
 
 /** The mouse as it lies on the desk. */
@@ -73,20 +63,30 @@ export function colorPicker(id: string, photo: PhotoView | null | undefined): st
   return `<label class="tiny">Color <select data-edit="photoColor" data-id="${esc(id)}">${photo.colors.map((c) => `<option value="${esc(c)}"${c === photo.color ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>`;
 }
 
-const strip = (v: Record<string, string>) => `linear-gradient(172deg,${[1, 2, 3, 4, 5, 6].map((n, i) => `var(--s${n}) ${[0, 18.6, 36.6, 54.6, 70.6, 85.6][i]}% ${[18, 36, 54, 70, 85, 100][i]}%`).join(",").replace(/var\((--s\d)\)/g, (_, k) => v[k])})`;
-/** Every theme as a small desk in its own colors. */
-export function themePicker(chosen: ThemeId): string {
-  return `<div class="themes">${THEMES.map(({ id, name }) => {
-    const v = themeVars(id);
-    return `<button class="theme" data-action="theme" data-theme="${id}" aria-pressed="${id === chosen}" style="--p:${v["--bg-bottom"]};--i:${v["--text"]};--b:${v["--accent"]};--l:${v["--edge"]}"><i style="background:${strip(v)}"></i><span>${esc(name)}</span></button>`;
-  }).join("")}</div>`;
+const swatch = (color: string) => `<i style="background:${color}"></i>`;
+/** Every theme as a small piece of itself: its background, its desk, its highlight. The last one is your own. */
+export function themePicker(chosen: ThemeId, custom: Custom): string {
+  const card = (id: string, name: string) => {
+    const v = themeVars(id, custom);
+    return `<button class="theme" data-action="theme" data-theme="${id}" aria-pressed="${id === chosen}" style="--p:${v["--bg-top"]};--i:${v["--text"]};--b:${v["--accent"]};--l:${v["--line"]};--m:${v["--s3"]};--n:${v["--s1"]}"><i></i><span>${esc(name)}</span></button>`;
+  };
+  return `<div class="themes">${THEMES.map(({ id, name }) => card(id, name)).join("")}${card("custom", "Your own")}</div>
+${chosen !== "custom" ? "" : `<div class="own-colors"><label class="pick"><span>Background</span> <input type="color" data-edit="customGround" value="${esc(custom.ground)}"></label>
+<label class="pick"><span>Highlight</span> <input type="color" data-edit="customAccent" value="${esc(custom.accent)}"></label>
+<p class="hint">The hub works out the rest from these two, and keeps the background dark enough to read on.</p></div>`}`;
 }
+/** One color out of a few, or any other: for the desk and for the glow. */
+const chip = (action: string, id: string, name: string, color: string, on: boolean) => `<button class="color-chip" data-action="${action}" data-${action}="${esc(id)}" aria-pressed="${on}">${swatch(color)}${esc(name)}</button>`;
+const anyColor = (edit: string, own: string | null, start: string) => `<label class="color-chip own" data-${edit === "deskColor" ? "desk" : "glow"}-own${own ? " data-on" : ""}><input type="color" data-edit="${edit}" value="${esc(own ?? start)}"> My own color</label>`;
 /** The desk on its own: like the theme, like another theme's, or any color. */
-export function deskPicker(theme: ThemeId, desk: DeskChoice): string {
-  const own = desk?.startsWith("#") ? desk : null, chip = (id: string, name: string, from: string) =>
-    `<button class="desk-chip" data-action="desk" data-desk="${id}" aria-pressed="${(desk ?? "") === id}"><i style="background:${strip(deskVars(from))}"></i>${esc(name)}</button>`;
-  return `<div class="desks">${chip("", "Same as theme", theme)}${THEMES.map((t) => chip(t.id, t.name, t.id)).join("")}
-<label class="desk-chip own" data-desk-own${own ? " data-on" : ""}><input type="color" data-edit="deskColor" value="${esc(own ?? deskVars(desk ?? theme)["--s4"])}"> My own color</label></div>`;
+export function deskPicker(theme: ThemeId, desk: DeskChoice, custom: Custom): string {
+  const own = isColor(desk) ? desk : null, shade = (id: string) => deskVars(id, custom)["--s3"];
+  return `<div class="color-chips">${chip("desk", "", "Same as theme", shade(theme), desk === null)}${THEMES.map((t) => chip("desk", t.id, t.name, shade(t.id), desk === t.id)).join("")}${anyColor("deskColor", own, shade(desk ?? theme))}</div>`;
+}
+/** The light under the devices: the theme's highlight, any color, or none. */
+export function glowPicker(theme: ThemeId, glow: GlowChoice, custom: Custom): string {
+  const accent = themeVars(theme, custom)["--accent"], own = isColor(glow) ? glow : null;
+  return `<div class="color-chips">${chip("glow", "", "Same as theme", accent, glow === null)}${anyColor("glowColor", own, glowOf(glow, accent) ?? accent)}${chip("glow", "off", "No glow", "transparent", glow === "off")}</div>`;
 }
 
 export interface LookRow { id: string; name: string; photo: PhotoView | null }
@@ -96,7 +96,7 @@ export function photoSection(on: boolean, rows: readonly LookRow[]): string {
     const from = !photo ? (on ? "No photo found, so the hub draws it" : "Drawn by the hub") : photo.own ? "Your own photo" : `Photo from ${esc(photo.site)}`;
     return `<li><span><b>${esc(name)}</b><span class="small">${from}</span></span>${colorPicker(id, photo)}<button class="chip" data-action="own-photo" data-id="${esc(id)}">Use my own photo</button>${photo?.own ? `<button class="chip" data-action="own-photo-clear" data-id="${esc(id)}">Remove mine</button>` : ""}</li>`;
   }).join("");
-  return `<section class="hue-rose" data-look><h2>Device photos</h2>
+  return `<section data-look><h2>Device photos</h2>
 <label class="toggle"><input type="checkbox" class="switch" data-edit="photos"${on ? " checked" : ""}> <span>Get photos of my devices from the maker's website</span></label>
 ${rows.length ? `<ul class="photo-list">${list}</ul>` : ""}</section>`;
 }

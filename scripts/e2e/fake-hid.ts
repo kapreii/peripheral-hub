@@ -141,6 +141,9 @@ window.hub = {
     return null;
   },
   setPhoto: async (q, data) => { if (data) own.set(q.name, data); else own.delete(q.name); return true; },
+  profiles: (() => { let all: { id: string; name: string; savedAt: number; profile: { name: string } }[] = []; const list = () => all.map(({ profile: _, ...p }) => p).reverse();
+    return { list: async () => list(), get: async (id: string) => all.find((p) => p.id === id)?.profile ?? null, remove: async (id: string) => { all = all.filter((p) => p.id !== id); return list(); },
+      save: async (profile: unknown, over?: string) => { const p = JSON.parse(JSON.stringify(profile)) as { name: string }, e = { id: over ?? `s${all.length}${Date.now()}`, name: p.name, savedAt: Date.now(), profile: p }; all = [...all.filter((x) => x.id !== over), e]; return list(); } }; })(),
   latestWootingFirmware: async () => ({ firmware: "2.14.0", wootility: "5.4.2", url: "https://wooting.io/wootility/changelogs/5.4.2", error: null }) as never,
   listDevices: async () => query.has("only") ? [] : [
     hidInterface(0x31e3, 0x1310, 6, "Wooting", "Wooting 60HE (ARM)"), hidInterface(0x33e4, 0x4719, 2, "G-Wolves", "Lycan"),

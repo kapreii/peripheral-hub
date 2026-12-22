@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const key = (m) => `.kb .key[data-matrix="${m}"]`;
 async function scenario(name, query, run, open = "keyboard") {
   if (only && !name.includes(only)) return;
-  const pg = await b.newPage();
+  const own = await b.createBrowserContext(), pg = await own.newPage(); // nothing remembered from the last one
 const rawClick = pg.click.bind(pg);
 // The page may redraw between finding an element and clicking it; find it again, as a person's eye would.
 pg.click = async (sel, o) => { for (let i = 0; ; i++) { try { return await rawClick(sel, o); } catch (e) { if (i > 5 || !/detached|not clickable/.test(e.message)) throw e; } } };
@@ -39,7 +39,7 @@ pg.click = async (sel, o) => { for (let i = 0; ; i++) { try { return await rawCl
     const r = await run(h);
     results.push(`${r.pass && !errors.length ? "PASS" : "FAIL"} ${name} — ${r.detail}${errors.length ? " | page errors: " + errors.join("; ") : ""}`);
   } catch (e) { results.push(`FAIL ${name} — threw: ${e.message}`); }
-  await pg.close();
+  await own.close();
 }
 
 await scenario("overlap: two changes in quick succession both land", "", async ({ pg, set, val }) => {

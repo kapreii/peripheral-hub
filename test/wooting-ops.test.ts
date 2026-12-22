@@ -222,6 +222,15 @@ describe("the keyboard runs what was saved", () => {
     board.run(0x27, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x01));
     expect(await ops.runningDiffers()).toEqual({ tachyon: true, brightness: 100 });
   });
+  test("what the keyboard runs can be kept: it is saved into the profile, and the rest of the profile stays", async () => {
+    const board = lit(0, 255), ops = new WootingOps(board, 0);
+    board.run(0x32, [0x0a, 0x02, 0x08, 0x28, 0x22, 0x00]); // brightness 40
+    board.run(0x27, base(0x08, 0xb3, 0x86, 0x01, 0x18, 0x01, 0x28, 0x01));
+    await ops.commit(() => ops.keepRunning());
+    expect([brightnessOf(board.get(0x32, 0)), tachyonOf(board.get(0x27, 0))]).toEqual([40, 1]);
+    expect([...getBytes(board.get(0x32, 0)!, 2)!]).toEqual([0x05]);
+    expect(await ops.runningDiffers()).toBeNull();
+  });
   test("copying a profile to another slot loads the active one again", async () => {
     const board = lit(0), ops = new WootingOps(board, 0);
     for (const c of [0x32, 0x23, 0x24]) board.set(c, 2, board.get(c, 0)!);
@@ -414,7 +423,7 @@ describe("profile backup", () => {
     const board = full(), ops = new WootingOps(board, 0);
     const good = JSON.parse(JSON.stringify(await ops.exportProfile("Main")));
     for (const bad of [null, {}, { ...good, kind: "x" }, { ...good, blocks: { ...good.blocks, base: "zz" } }, { ...good, blocks: { ...good.blocks, actuation: "0a05" } }]) {
-      await expect(importProfile(ops, bad as never)).rejects.toThrow(/backup/i);
+      await expect(importProfile(ops, bad as never)).rejects.toThrow(/nothing was changed/i);
     }
     expect(board.outputs).toEqual([]);
   });

@@ -1,9 +1,9 @@
 // The settings screen behind the cog: themes, starting and closing, device photos.
 import type { AppSettings } from "../../electron/app-settings.ts";
 import type { UpdateView } from "../../electron/updater.ts";
-import { esc } from "./parts.ts";
-import { deskPicker, photoSection, themePicker, type LookRow } from "./desk.ts";
-import type { DeskChoice, ThemeId } from "./themes.ts";
+import { esc, slider } from "./parts.ts";
+import { deskPicker, glowPicker, photoSection, themePicker, type LookRow } from "./desk.ts";
+import { TEXT_MAX, TEXT_MIN, TEXT_STEP, type Look } from "./look.ts";
 
 /** What the page knows about the program's own settings. */
 export type AppView = Pick<AppSettings, "startHidden" | "closeToTray"> & { openAtLogin: boolean; /** Switched off in Windows' own list. */ blockedByWindows: boolean };
@@ -19,13 +19,20 @@ function updates(version: string, u: UpdateView | null): string {
     : u.state === "error" ? `<p class="warn" role="alert">${esc(u.error)}</p>`
     : u.state === "downloading" ? `<p role="status">Getting version ${esc(u.version)}: ${u.percent}%</p><progress max="100" value="${u.percent}"></progress><p class="hint">The hub closes, updates itself and opens again.</p>`
     : `<p role="status"><b>Version ${esc(u.version)} is out.</b></p>${u.notes ? `<div class="notes">${esc(u.notes.replace(/\*\*|`/g, ""))}</div>` : ""}<p><button class="primary" data-action="update-install">Install and restart</button></p>`;
-  return `<section class="hue-sky" data-updates><h2>Updates</h2><p>You have Peripheral Hub <b>${version}</b>.</p>${said}${u?.state === "downloading" ? "" : look}</section>`;
+  return `<section data-updates><h2>Updates</h2><p>You have Peripheral Hub <b>${version}</b>.</p>${said}${u?.state === "downloading" ? "" : look}</section>`;
 }
 
-export function settingsScreen(app: AppView | null, look: { mat: ThemeId; desk: DeskChoice; photos: boolean }, rows: readonly LookRow[], version: string, update: UpdateView | null): string {
-  return `<div class="settings"><section class="hue-lilac"><h2>Theme</h2>${themePicker(look.mat)}</section>
-<section class="hue-amber"><h2>Desk</h2><p class="hint">The mat your devices lie on. It follows the theme until you pick another one.</p>${deskPicker(look.mat, look.desk)}</section>
-${app ? `<section class="hue-mint"><h2>Starting and closing</h2>
+export function settingsScreen(app: AppView | null, look: Look, rows: readonly LookRow[], version: string, update: UpdateView | null): string {
+  return `<div class="settings"><section data-reading><h2>Reading and comfort</h2>
+${slider("textSize", "Text size", { min: TEXT_MIN, max: TEXT_MAX, step: TEXT_STEP, value: look.textSize, unit: "%" })}
+<p class="sample">This is how text looks. Everything around it moves over to make room.</p>
+${line("bold", look.bold, "Heavier letters", "Thicker strokes everywhere, which stand out more from the background.")}
+${line("calm", look.calm, "No movement", "Pictures, switches and screens change without sliding or fading.")}
+<p class="hint">For even stronger contrast, pick the High contrast theme. Ctrl and + or − makes the whole window bigger or smaller, pictures included.</p></section>
+<section><h2>Theme</h2>${themePicker(look.mat, look.custom)}</section>
+<section><h2>Desk</h2><p class="hint">What your devices lie on. It follows the theme until you pick something else.</p>${deskPicker(look.mat, look.desk, look.custom)}</section>
+<section data-glow-section><h2>Glow</h2><p class="hint">The light under the devices.</p>${glowPicker(look.mat, look.glow, look.custom)}</section>
+${app ? `<section><h2>Starting and closing</h2>
 ${line("openAtLogin", app.openAtLogin, "Start with Windows", "Opens the hub when you sign in.")}${app.openAtLogin && app.blockedByWindows ? `<p class="warn">Windows has this switched off. Turn Peripheral Hub on in Task Manager, under Startup apps.</p>` : ""}
 ${line("startHidden", app.startHidden, "Start in the tray", "No window when Windows starts it, just the icon next to the clock.", !app.openAtLogin)}
 ${line("closeToTray", app.closeToTray, "Keep running in the tray when I close it", "The X puts the hub away next to the clock, where it does nothing but wait. Right-click the icon there to quit.")}</section>` : ""}

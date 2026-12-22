@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 // @vitest-environment jsdom
+import { DEFAULT_LOOK } from "../src/ui/look.ts";
 import { beforeEach, describe, expect, test } from "vitest";
 import { render, type HubModel } from "../src/ui/view.ts";
 import { THEMES } from "../src/ui/themes.ts";
@@ -120,7 +122,18 @@ describe("battery meter", () => {
     show({ ...base, mouse: ms({ battery: { percent: 100, charging: true } }) });
     const meter = q('[data-battery]')!;
     expect(meter.textContent).toContain("99%");
-    expect(meter.textContent).toMatch(/Charging/);
+    expect(meter.textContent).toMatch(/charging/);
+  });
+  test("on the cable it is green with a bolt and says so, however empty it is", () => {
+    for (const percent of [4, 35, 80]) {
+      show({ ...base, mouse: ms({ battery: { percent, charging: true } }) });
+      const b = q("[data-battery]")!;
+      expect(b.hasAttribute("data-charging"), `${percent}`).toBe(true); expect(b.querySelector(".cell .bolt")).not.toBeNull();
+      expect(b.querySelector(".battery-text")!.textContent).toBe(`${percent}%, charging`);
+    }
+    show({ ...base, mouse: ms({ battery: { percent: 4, charging: false } }) }); expect(q("[data-charging], .bolt")).toBeNull();
+    // The rule for charging comes after the ones for a low battery, so it wins.
+    const css = readFileSync("src/styles.css", "utf8"); expect(css.indexOf(".battery[data-charging] .cell i")).toBeGreaterThan(css.indexOf('.battery[data-level="low"] .cell i'));
   });
   test("an unknown battery shows no meter", () => {
     show({ ...base, mouse: ms({ battery: null }) });
@@ -357,12 +370,12 @@ describe("opening a device", () => {
   test("only its picture is a button; its name and values are plain text", () => {
     show({ ...base, keyboard: kb(), mouse: ms() });
     for (const slot of ["keyboard", "mouse"]) {
-      const open = qa(`[data-action="open-${slot}"]`); expect(open, slot).toHaveLength(1);
+      const open = qa(`.tile [data-action="open-${slot}"]`); expect(open, slot).toHaveLength(1);
       expect(open[0].tagName).toBe("BUTTON"); expect(open[0].querySelector("svg, img")).not.toBeNull();
       const name = q(`[data-tile="${slot}"] .name`)!; expect(name.closest("[data-action]")).toBeNull(); expect(name.querySelector("svg")).toBeNull();
       expect(q(`[data-tile="${slot}"] .facts`)!.closest("[data-action]")).toBeNull();
     }
-    expect(q('[data-action="open-mouse"]')!.getAttribute("aria-label")).toBe("Open G-Wolves Lycan");
+    expect(q('.tile [data-action="open-mouse"]')!.getAttribute("aria-label")).toBe("Open G-Wolves Lycan");
   });
   test("with nothing plugged in there is nothing to press, and no glow", () => {
     show(base); expect(q(".device")).toBeNull();
@@ -408,7 +421,7 @@ describe("photos", () => {
     expect(q(".mouse-real")).toBeNull(); expect(q(".part-lights [data-part]")).not.toBeNull();
   });
   test("settings say where each photo comes from, its colors, and offer a way to use your own", () => {
-    show({ ...settings, keyboard: kb(), mouse: ms(), others: [other], look: { mat: "dusk", desk: null, photos: true }, photos: { keyboard: photo(), mouse: photo({ site: "shop.g-wolves.com", colors: ["Black", "Violet"], color: "Violet" }), "3434:0b10": photo({ own: true, site: "" }) } });
+    show({ ...settings, keyboard: kb(), mouse: ms(), others: [other], look: { ...DEFAULT_LOOK, mat: "dusk", desk: null, photos: true }, photos: { keyboard: photo(), mouse: photo({ site: "shop.g-wolves.com", colors: ["Black", "Violet"], color: "Violet" }), "3434:0b10": photo({ own: true, site: "" }) } });
     const look = q("[data-look]")!;
     expect(look.textContent).toContain("wooting.io"); expect(look.textContent).toContain("shop.g-wolves.com");
     const color = q('select[data-edit="photoColor"][data-id="mouse"]') as HTMLSelectElement;
@@ -428,12 +441,12 @@ describe("photos", () => {
     expect(q('[data-edit="photoColor"]')).toBeNull();
   });
   test("photos can be switched off, and says what switching them on contacts", () => {
-    show({ ...settings, look: { mat: "dusk", desk: null, photos: false } });
+    show({ ...settings, look: { ...DEFAULT_LOOK, mat: "dusk", desk: null, photos: false } });
     expect((q('[data-edit="photos"]') as HTMLInputElement).checked).toBe(false);
     expect(q("[data-look]")!.textContent).toMatch(/maker's website/i);
   });
   test("a hostile site name or color stays text", () => {
-    show({ ...settings, mouse: ms(), look: { mat: "dusk", desk: null, photos: true }, photos: { mouse: photo({ site: "<img src=x>", colors: ["<b>x</b>", "y"], color: "y" }) } });
+    show({ ...settings, mouse: ms(), look: { ...DEFAULT_LOOK, mat: "dusk", desk: null, photos: true }, photos: { mouse: photo({ site: "<img src=x>", colors: ["<b>x</b>", "y"], color: "y" }) } });
     expect(q("[data-look] img, [data-look] b b")).toBeNull();
   });
 });
@@ -441,29 +454,52 @@ describe("photos", () => {
 describe("the settings screen", () => {
   const app = { openAtLogin: false, startHidden: false, closeToTray: false, blockedByWindows: false };
   const box = (name: string) => q(`input[type="checkbox"][data-edit="${name}"]`) as HTMLInputElement;
-  test("a cog in the corner opens it, from every screen", () => {
+  test("the bar on the left leads to every device and to the settings, from every screen, and shows where you are", () => {
     const other = { id: "1:2", vendorId: 1, productId: 2, kind: "mouse" as const, brand: "A", name: "B" };
-    for (const view of ["home", "keyboard", "mouse", "other"] as const) {
-      show({ ...base, view, keyboard: kb(), mouse: ms(), other: { device: other, loading: false, error: null, note: null, facts: [], controls: null } });
-      const cog = q('header > [data-action="settings"]:last-child');
-      expect(cog, view).not.toBeNull(); expect(cog!.getAttribute("aria-label")).toBe("Settings");
+    for (const [view, here] of [["home", "home"], ["keyboard", "open-keyboard"], ["mouse", "open-mouse"], ["other", "open-other"], ["settings", "settings"]] as const) {
+      show({ ...base, view, app, keyboard: kb(), mouse: ms(), others: [other], other: { device: other, loading: false, error: null, note: null, facts: [], controls: null } });
+      expect(qa(".rail [data-action]").map((b) => b.dataset.action), view).toEqual(["home", "open-keyboard", "open-mouse", "open-other", "settings"]);
+      expect(qa('.rail [aria-current="page"]').map((b) => b.dataset.action), view).toEqual([here]);
+      expect(q('.burger[data-action="rail"]')!.getAttribute("aria-controls"), view).toBe("rail");
     }
-    show({ ...base, view: "settings", app });
-    expect(q('[data-action="settings"]')).toBeNull(); expect(q('[data-action="settings-back"]')).not.toBeNull();
+    show({ ...base, look: { ...DEFAULT_LOOK, rail: false } }); expect(q(".burger")!.getAttribute("aria-expanded")).toBe("false");
+  });
+  test("a small link to its maker sits at the end of every screen's top line", () => {
+    for (const view of ["home", "keyboard", "mouse", "settings"] as const) {
+      show({ ...base, view, app, keyboard: kb(), mouse: ms() });
+      const by = q("header > a:last-child") as HTMLAnchorElement;
+      expect([by.href, by.target, by.rel], view).toEqual(["https://x.com/kkaprei", "_blank", "noreferrer"]);
+    }
+  });
+  test("text size, heavier letters and no movement", () => {
+    show({ ...base, view: "settings", app, look: { ...DEFAULT_LOOK, textSize: 140, bold: true } });
+    const size = q('input[type="range"][data-edit="textSize"]') as HTMLInputElement;
+    expect([size.min, size.max, size.step, size.value]).toEqual(["80", "200", "10", "140"]);
+    expect([box("bold").checked, box("calm").checked]).toEqual([true, false]);
+  });
+  test("a theme of your own: two colors, only asked for once it is chosen", () => {
+    show({ ...base, view: "settings", app }); expect(q('[data-edit="customGround"]')).toBeNull();
+    show({ ...base, view: "settings", app, look: { ...DEFAULT_LOOK, mat: "custom", custom: { ground: "#102030", accent: "#ffcc00" } } });
+    expect(["customGround", "customAccent"].map((e) => (q(`[data-edit="${e}"]`) as HTMLInputElement).value)).toEqual(["#102030", "#ffcc00"]);
+    expect(q('[data-theme="custom"]')!.getAttribute("aria-pressed")).toBe("true");
+  });
+  test("the glow: like the theme, your own color, or none", () => {
+    const chosen = () => qa('[data-action="glow"][aria-pressed="true"], [data-glow-own][data-on]').map((e) => e.dataset.glow ?? "own");
+    for (const [glow, is] of [[null, ""], ["off", "off"], ["#ff8800", "own"]] as const) { show({ ...base, view: "settings", app, look: { ...DEFAULT_LOOK, glow } }); expect(chosen()).toEqual([is]); }
   });
   test("offers every theme by name and marks the chosen one", () => {
-    show({ ...base, view: "settings", app, look: { mat: "infected", desk: null, photos: true } });
-    expect(qa('[data-action="theme"]').map((b) => b.dataset.theme)).toEqual(THEMES.map((t) => t.id));
+    show({ ...base, view: "settings", app, look: { ...DEFAULT_LOOK, mat: "infected", desk: null, photos: true } });
+    expect(qa('[data-action="theme"]').map((b) => b.dataset.theme)).toEqual([...THEMES.map((t) => t.id), "custom"]);
     for (const t of THEMES) expect(q(`[data-theme="${t.id}"]`)!.textContent).toContain(t.name);
     expect(qa('[data-action="theme"][aria-pressed="true"]').map((b) => b.dataset.theme)).toEqual(["infected"]);
   });
   test("the desk is chosen apart from the theme: like the theme, another one's, or your own color", () => {
     const chosen = () => qa('[data-action="desk"][aria-pressed="true"], [data-desk-own][data-on]').map((e) => e.dataset.desk ?? "own");
-    show({ ...base, view: "settings", app, look: { mat: "tide", desk: null, photos: true } });
+    show({ ...base, view: "settings", app, look: { ...DEFAULT_LOOK, mat: "tide", desk: null, photos: true } });
     expect(qa('[data-action="desk"]').map((b) => b.dataset.desk)).toEqual(["", ...THEMES.map((t) => t.id)]);
     expect(chosen()).toEqual([""]); expect(q('[data-action="theme"][aria-pressed="true"]')!.dataset.theme).toBe("tide");
-    show({ ...base, view: "settings", app, look: { mat: "tide", desk: "infected", photos: true } }); expect(chosen()).toEqual(["infected"]);
-    show({ ...base, view: "settings", app, look: { mat: "tide", desk: "#2f6fd0", photos: true } }); expect(chosen()).toEqual(["own"]);
+    show({ ...base, view: "settings", app, look: { ...DEFAULT_LOOK, mat: "tide", desk: "infected", photos: true } }); expect(chosen()).toEqual(["infected"]);
+    show({ ...base, view: "settings", app, look: { ...DEFAULT_LOOK, mat: "tide", desk: "#2f6fd0", photos: true } }); expect(chosen()).toEqual(["own"]);
     expect((q('input[type="color"][data-edit="deskColor"]') as HTMLInputElement).value).toBe("#2f6fd0");
   });
   test("start with Windows, start hidden, keep running after closing", () => {

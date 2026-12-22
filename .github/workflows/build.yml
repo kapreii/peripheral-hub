@@ -52,3 +52,18 @@ jobs:
           test "$version" = "$(node -p 'require("./package.json").version')"
           awk -v v="## $version " 'index($0, v) == 1 {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" release/*.exe release/*.zip --title "Peripheral Hub $version" --notes-file notes.md
+  update:
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build && npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=0.0.1
+      - name: Let an old version update itself to this release
+        shell: bash
+        run: node scripts/update-check.mjs release/Peripheral-Hub-Setup-0.0.1.exe "${GITHUB_REF_NAME#v}"

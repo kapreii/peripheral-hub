@@ -37,8 +37,10 @@ const use = ps(`$p = Get-Process -Name 'Peripheral Hub'; '{0} processes, {1:N0} 
 const cpu = () => Number(ps(`(Get-Process -Name 'Peripheral Hub' | Measure-Object CPU -Sum).Sum`).replace(",", ".")); const c0 = cpu(); await wait(8000); console.log("NOTE processor while idle:", (((cpu() - c0) / 8) * 100).toFixed(1), "% of one core");
 await p.screenshot({ path: "windows.png" }).catch(() => {});
 
+// GitHub's screen is so narrow that the sidebar is a menu that has to be opened first.
+const openSettings = async () => { if (!(await p.$eval('[data-action="settings"]', (e) => e.checkVisibility({ visibilityProperty: true })))) { await p.evaluate(() => [...document.querySelectorAll('.burger')].find((b) => b.checkVisibility({ visibilityProperty: true })).click()); await wait(600); } await p.click('[data-action="settings"]'); };
 const flip = async (name) => { await p.click(`label:has([data-edit="${name}"])`); await wait(500); return p.$eval(`[data-edit="${name}"]`, (e) => e.checked); };
-await p.click('[data-action="settings"]'); await p.waitForSelector('[data-edit="openAtLogin"]');
+await openSettings(); await p.waitForSelector('[data-edit="openAtLogin"]');
 const on = await flip("openAtLogin"), entry = startEntry();
 check("Start with Windows adds its entry", on && entry.includes("Peripheral Hub.exe") && entry.includes("--startup"), entry.replace(/\s+/g, " ").trim());
 await p.click('[data-action="update-check"]');
@@ -51,7 +53,7 @@ start(); p = await page(); check("starting it again brings the window back", !!p
 
 // Everything chosen has to survive the worst moment: the program is killed right after a change.
 const look = () => p.evaluate(() => { const h = document.documentElement, v = (n) => h.style.getPropertyValue(n); return [h.dataset.theme, v("--accent"), v("--glow-color"), v("--text-size"), h.hasAttribute("data-bold")].join(" "); });
-const pick = async () => { await p.click('[data-action="settings"]'); await p.waitForSelector('[data-theme="custom"]'); return p.evaluate(() => { const set = (s, v) => { const e = document.querySelector(s); if (e.type === "checkbox") e.checked = v; else e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); };
+const pick = async () => { await openSettings(); await p.waitForSelector('[data-theme="custom"]'); return p.evaluate(() => { const set = (s, v) => { const e = document.querySelector(s); if (e.type === "checkbox") e.checked = v; else e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); };
   document.querySelector('[data-theme="custom"]').click(); set('[data-edit="customAccent"]', "#33ddaa"); set('[data-edit="glowColor"]', "#ff8800"); set('input[type="range"][data-edit="textSize"]', "120"); set('[data-edit="bold"]', true); }); };
 await pick(); await wait(400); const chosen = await look();
 ps(`Get-Process -Name 'Peripheral Hub' | Stop-Process -Force`); await wait(1500); start(); p = await page(); await wait(500);
@@ -71,7 +73,7 @@ check("an update keeps Start with Windows and the settings", startEntry() !== ""
 ps(`Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue | Stop-Process -Force; exit 0`); await wait(1500);
 
 // Without the tray setting the X ends it.
-start(); p = await page(); await p.click('[data-action="settings"]'); await p.waitForSelector('[data-edit="closeToTray"]'); await flip("closeToTray");
+start(); p = await page(); await openSettings(); await p.waitForSelector('[data-edit="closeToTray"]'); await flip("closeToTray");
 await p.evaluate(() => window.close()); check("without the tray setting, closing ends the program", await until(() => running() === 0, 15_000), `${running()} processes`);
 check("no errors on the page", errors.length === 0, errors.join(" | "));
 

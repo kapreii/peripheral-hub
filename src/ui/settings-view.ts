@@ -17,7 +17,7 @@ function updates(version: string, u: UpdateView | null): string {
   const said = !u || u.state === "checking" ? `<p class="hint">Looks at the hub's page on GitHub, only when you press the button.</p>`
     : u.state === "current" ? `<p role="status">You have the newest version.</p>`
     : u.state === "error" ? `<p class="warn" role="alert">${esc(u.error)}</p>`
-    : u.state === "downloading" ? `<p role="status">Getting version ${esc(u.version)}: ${u.percent}%</p><progress max="100" value="${u.percent}"></progress><p class="hint">The hub closes, updates itself and opens again.</p>`
+    : u.state === "downloading" ? `<p role="status">Getting version ${esc(u.version)}: ${u.percent}%</p><progress max="100" value="${u.percent}"></progress><p class="hint">The hub closes, updates itself and opens again. Give it up to a minute.</p>`
     : `<p role="status"><b>Version ${esc(u.version)} is out.</b></p>${u.notes ? `<div class="notes">${esc(u.notes.replace(/\*\*|`/g, ""))}</div>` : ""}<p><button class="primary" data-action="update-install">Install and restart</button></p>`;
   return `<section data-updates><h2>Updates</h2><p>You have Peripheral Hub <b>${version}</b>.</p>${said}${u?.state === "downloading" ? "" : look}</section>`;
 }

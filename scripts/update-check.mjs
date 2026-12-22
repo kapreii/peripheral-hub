@@ -13,12 +13,12 @@ execFileSync(setup, ["/S"], { timeout: 180_000 });
 console.log("before:", installed());
 spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore" }).unref();
 const page = await until(async () => { const b = await puppeteer.connect({ browserURL: "http://127.0.0.1:9333", defaultViewport: null }); const p = (await b.pages()).find((x) => x.url().startsWith("file:")); if (p) await p.waitForSelector("h1", { timeout: 8000 }); return p; }, 60_000);
-await page.click('[data-action="settings"]');
+await page.$eval('[data-action="settings"]', (e) => e.click()); await wait(800);
 // GitHub needs a moment until a new release is the latest one.
-const offered = await until(async () => { await page.click('[data-action="update-check"]'); await wait(4000); return page.$('[data-action="update-install"]'); }, 120_000);
+const offered = await until(async () => { await page.$eval('[data-action="update-check"]', (e) => e.click()); await wait(4000); return page.$('[data-action="update-install"]'); }, 120_000);
 console.log("offered:", (await page.$eval("[data-updates]", (e) => e.textContent)).replace(/\s+/g, " ").slice(0, 300));
 if (!offered) process.exit(1);
-await page.click('[data-action="update-install"]');
+await page.$eval('[data-action="update-install"]', (e) => e.click());
 const done = await until(() => installed().startsWith(version) && Number(ps(`@(Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue).Count`)) > 0, 240_000);
 console.log(done ? "PASS" : "FAIL", "after:", installed(), "| running:", ps(`@(Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue).Count`));
 process.exit(done ? 0 : 1);

@@ -9,6 +9,7 @@ import { createPhotoService } from "./photo-service.ts";
 import { createProfileLibrary } from "./profile-library.ts";
 import { readSettings, writeSafely } from "./settings-file.ts";
 import { createCameraList, windowsDevices } from "./windows-cameras.ts";
+import { createHelpers } from "./helpers.ts";
 import { createUnblock } from "./sound/unblock.ts";
 import { createSoundService } from "./sound/service.ts";
 import { createUpdater } from "./updater.ts";
@@ -130,8 +131,10 @@ const finishSaving = (w: BrowserWindow) => new Promise<void>((done) => {
 
 let engine: BrowserWindow | null = null, engineReady = false, engineState: EngineState | null = null;
 const filtersView = () => ({ ...settings.sound, state: engineState });
+const helpers = createHelpers({ processes: () => app.getAppMetrics(), end: (pid) => { process.kill(pid); } });
 function runFilters() {
   const { filters, mic, out } = settings.sound, config: EngineConfig | null = filters.on && mic && out ? { filters, mic, out } : null;
+  helpers.use("filters", !!config);
   if (!config) { engine?.destroy(); engine = null; engineState = null; engineReady = false; tellFilters(); return; }
   if (engine) { if (engineReady) engine.webContents.send("engine:config", config); return; }
   engineState = { state: "starting" };
@@ -175,6 +178,7 @@ function createWindow() {
   });
   w.on("closed", () => {
     if (win === w) win = null;
+    helpers.use("page", false);
     if (keepsRunning(settings, quitting)) updateTray(); else if (engine) app.quit(); // Windows' "last window closed" never comes while the filters' page is there
   });
 
@@ -272,6 +276,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("sound:list", () => sound.list());
     ipcMain.handle("sound:trouble", () => sound.trouble());
     const unblock = createUnblock({ status: () => systemPreferences.getMediaAccessStatus("microphone"), processes: () => app.getAppMetrics(), end: (pid) => { process.kill(pid); } });
+    ipcMain.on("media:use", (e, on) => { if (e.sender === win?.webContents) helpers.use("page", on === true); });
     ipcMain.handle("sound:unblock", () => unblock());
     ipcMain.handle("sound:change", (_e, id, change) => sound.change(id, change));
     ipcMain.handle("sound:formats", (_e, id, channels) => sound.formats(id, channels));

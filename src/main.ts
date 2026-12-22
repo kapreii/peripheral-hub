@@ -76,6 +76,8 @@ declare global {
       sound?: SoundBridge; filters?: FiltersBridge;
       /** Camera settings kept in the hub. */
       cameras?: CameraBridge;
+      /** Says when sound or a camera is used here, so the program can end Chromium's processes for them afterwards. */
+      mediaUse?(on: boolean): void;
       /** What the program's settings file holds about the look; read before the page starts. */
       look?: unknown;
       latestWootingFirmware(): Promise<LatestFirmware>;
@@ -165,6 +167,8 @@ function draw() {
   painter.attach();
   followPointer(painter.watchesPointer);
   if (!sameView) void followKeys();
+  const media = (view: string | null) => view === "sound" || view === "camera";
+  if (media(drawnView) !== media(model.view)) window.hub?.mediaUse?.(media(model.view));
   if (drawnView === "sound" && !sameView) sounds.close(); // the microphone is let go of as soon as its screen closes
   if (drawnView === "camera" && !sameView) cams.close();
   if (drawnView === "pad" && !sameView) pads.close();

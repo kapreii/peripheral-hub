@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld("hub", {
     onState: (run) => { ipcRenderer.on("filters:state", (_e, state) => run(state)); },
     onMeters: (run) => { ipcRenderer.on("filters:meters", (_e, m) => run(m)); },
   },
+  /** The page starts or stops using sound or a camera. */
+  mediaUse: (on) => ipcRenderer.send("media:use", on),
   cameras: {
     list: () => ipcRenderer.invoke("cameras:list"),
     get: () => ipcRenderer.invoke("cameras:get"),

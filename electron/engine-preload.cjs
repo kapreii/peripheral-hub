@@ -4,5 +4,6 @@ contextBridge.exposeInMainWorld("engine", {
   onConfig: (run) => { ipcRenderer.on("engine:config", (_e, config) => run(config)); },
   ready: () => ipcRenderer.send("engine:ready"),
   say: (state) => ipcRenderer.send("engine:state", state),
+  unblock: () => ipcRenderer.invoke("sound:unblock"),
   meters: (m) => ipcRenderer.send("engine:meters", m),
 });

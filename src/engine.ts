@@ -5,7 +5,7 @@ import type { Filters, Meters } from "./sound/chain.ts";
 
 export interface EngineConfig { filters: Filters; mic: End; out: End }
 export type EngineState = { state: "starting" } | { state: "running" } | { state: "waiting"; why: string };
-declare global { interface Window { engine?: { onConfig(run: (c: EngineConfig) => void): void; ready(): void; say(s: EngineState): void; meters(m: Meters): void } } }
+declare global { interface Window { engine?: { onConfig(run: (c: EngineConfig) => void): void; ready(): void; say(s: EngineState): void; meters(m: Meters): void; unblock?(): Promise<boolean> } } }
 
 const hub = window.engine!; let rig: Rig | null = null, config: EngineConfig | null = null, turn = 0, retry: ReturnType<typeof setTimeout> | undefined;
 const place = (c: EngineConfig) => JSON.stringify([c.mic, c.out]);

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, Tray, systemPreferences } from "electron";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,6 +8,7 @@ import { allowHidDevice, isAppPage, pickHidDevice } from "./device-policy.ts";
 import { createPhotoService } from "./photo-service.ts";
 import { createProfileLibrary } from "./profile-library.ts";
 import { readSettings, writeSafely } from "./settings-file.ts";
+import { createUnblock } from "./sound/unblock.ts";
 import { createSoundService } from "./sound/service.ts";
 import { createUpdater } from "./updater.ts";
 import { createFirmwareService } from "../src/core/firmware-service.ts";
@@ -267,6 +268,8 @@ if (!app.requestSingleInstanceLock()) {
     const sound = createSoundService(() => (process.platform === "win32" ? import("./sound/windows-sound.ts") : Promise.reject(new Error("only on Windows"))));
     ipcMain.handle("sound:list", () => sound.list());
     ipcMain.handle("sound:trouble", () => sound.trouble());
+    const unblock = createUnblock({ status: () => systemPreferences.getMediaAccessStatus("microphone"), processes: () => app.getAppMetrics(), end: (pid) => { process.kill(pid); } });
+    ipcMain.handle("sound:unblock", () => unblock());
     ipcMain.handle("sound:change", (_e, id, change) => sound.change(id, change));
     ipcMain.handle("sound:formats", (_e, id, channels) => sound.formats(id, channels));
     ipcMain.handle("filters:get", () => filtersView());

@@ -3,6 +3,7 @@
 import wasm from "../../node_modules/@sapphi-red/web-noise-suppressor/dist/rnnoise_simd.wasm?url&inline";
 import worklet from "./worklet.ts?worker&url";
 import { VoiceChain, type Filters, type Meters } from "./chain.ts";
+import { openMicrophone } from "./allowed.ts";
 import { Denoiser } from "./denoise.ts";
 
 let compiled: Promise<WebAssembly.Module> | null = null;
@@ -25,7 +26,7 @@ export class Rig {
   static async start({ mic, out, filters, onMeters, onEnd }: RigOptions): Promise<Rig> {
     const id = await browserId("audioinput", mic); if (!id) throw new Error(`"${mic.part} (${mic.device})" isn't plugged in, or Windows doesn't let programs use the microphone (Windows Settings > Privacy & security > Microphone).`);
     const sink = out && await browserId("audiooutput", out); if (out && !sink) throw new Error(`"${out.part} (${out.device})" is not there any more. Choose another place for the filtered voice.`);
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id }, ...plain } }).catch((e: Error) => { throw new Error(e.name === "NotAllowedError" ? "Windows doesn't let programs use the microphone. Turn it on in Windows Settings > Privacy & security > Microphone." : "Another program holds the microphone for itself. Close it and try again."); });
+    const stream = await openMicrophone(() => navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id }, ...plain } }), (window.hub?.sound ?? window.engine)?.unblock);
     let ctx: AudioContext | null = null;
     try {
       ctx = new AudioContext({ sampleRate: 48000, latencyHint: "interactive", sinkId: sink ?? { type: "none" } } as AudioContextOptions);

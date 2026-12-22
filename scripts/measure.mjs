@@ -8,7 +8,7 @@ const ps = (c) => execFileSync("powershell", ["-NoProfile", "-Command", c], { en
 const files = (d) => existsSync(d) ? readdirSync(d, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)) : [];
 const mb = (d) => (files(d).reduce((n, f) => n + statSync(f).size, 0) / 1e6).toFixed(0);
 const onDisk = (d) => ps(`Add-Type -Name F -Namespace W -MemberDefinition '[DllImport("kernel32.dll",CharSet=CharSet.Unicode)] public static extern uint GetCompressedFileSizeW(string n, out uint h);'; $s=0; Get-ChildItem -LiteralPath '${d}' -Recurse -File | ForEach-Object { $h=0; $l=[W.F]::GetCompressedFileSizeW($_.FullName,[ref]$h); $s += $l + $h*4294967296 }; [math]::Round($s/1e6)`);
-const kill = async () => { ps(`Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue | Stop-Process -Force`); await wait(1500); };
+const kill = async () => { try { ps(`Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue | Stop-Process -Force`); } catch { } await wait(1500); };
 execFileSync(resolve(process.argv[2]), ["/S"], { timeout: 180_000 });
 console.log("installed MB:", mb(dir), "| leftovers MB:", mb(join(process.env.LOCALAPPDATA, "peripheral-hub-updater")));
 async function run(name, flags) {

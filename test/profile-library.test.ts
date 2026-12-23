@@ -40,3 +40,9 @@ describe("keyboard profiles saved in the hub", () => {
     expect(JSON.parse(readFileSync(f, "utf8"))).toHaveLength(PROFILES_MAX);
   });
 });
+
+test("safety copies the hub makes by itself: the last five are kept, and they never push out one of yours", () => {
+  let now = 0; const l = createProfileLibrary(join(mkdtempSync(join(tmpdir(), "hub-auto-")), "p.json"), () => ++now), p = (name: string) => ({ name, blocks: {} });
+  l.save(p("mine")); for (let i = 1; i <= 7; i++) l.keep(p(`main ${i}`), `before loading ${i}`);
+  expect(l.list().map((x) => [x.name, x.auto ?? null])).toEqual([["main 7", "before loading 7"], ["main 6", "before loading 6"], ["main 5", "before loading 5"], ["main 4", "before loading 4"], ["main 3", "before loading 3"], ["mine", null]]);
+});

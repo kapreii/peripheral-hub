@@ -63,7 +63,7 @@ export interface KeyboardUi {
   /** Name of the chosen backup file's profile, waiting for a yes. */
   confirmImport?: string | null;
   /** Profiles kept in the hub, newest first; missing outside the desktop program. */
-  saved?: readonly { id: string; name: string; savedAt: number }[];
+  saved?: readonly { id: string; name: string; savedAt: number; /** A safety copy the hub made by itself, and why. */ auto?: string }[];
   /** The saved one of the same name, waiting for "replace" or "keep both"; one waiting to be loaded; one to be deleted. */
   confirmSave?: string | null;
   confirmLoad?: string | null;
@@ -403,11 +403,11 @@ function savedProfiles(now: string, ui: KeyboardUi, room: boolean, yesNo: (quest
   const same = ui.saved.find((p) => p.id === ui.confirmSave);
   const button = same ? yesNo(`The hub already has a "${esc(same.name)}".`, `<button class="primary" data-action="profile-save-over" data-id="${esc(same.id)}">Replace it</button><button data-action="profile-save-new">Keep both</button>`, "profile-ask-cancel")
     : `<div class="chips"><button class="primary" data-action="profile-save">Save this profile</button></div>`;
-  const rows = ui.saved.map((p) => `<li><span><b>${esc(p.name)}</b><span class="small">${DAY.format(p.savedAt)}</span></span>${
+  const rows = (list: NonNullable<KeyboardUi["saved"]>) => list.map((p) => `<li><span><b>${esc(p.name)}</b><span class="small">${DAY.format(p.savedAt)}${p.auto ? `, ${esc(p.auto)}` : ""}</span></span>${
     ui.confirmLoad === p.id ? yesNo(`Replace everything in "${esc(now)}" with "${esc(p.name)}"?`, `<button class="primary" data-action="saved-load" data-id="${esc(p.id)}">Yes, load it</button>`, "profile-ask-cancel")
     : ui.confirmForget === p.id ? yesNo(`Delete "${esc(p.name)}" from the hub?`, `<button class="primary" data-action="saved-delete" data-id="${esc(p.id)}">Yes, delete it</button>`, "profile-ask-cancel")
-    : `<span class="chips"><button class="chip" data-action="saved-load-ask" data-id="${esc(p.id)}">Load</button>${room ? `<button class="chip" data-action="saved-add" data-id="${esc(p.id)}">Add as a new profile</button>` : ""}<button class="chip" data-action="saved-file" data-id="${esc(p.id)}">Save as a file</button><button class="chip" data-action="saved-delete-ask" data-id="${esc(p.id)}">Delete</button></span>`}</li>`).join("");
-  return `<h3>Saved in the hub</h3><p>Keeps everything in this profile, as many as you like. The keyboard itself holds ${MAX_PROFILES}.</p>${button}${rows ? `<ul class="saved-list">${rows}</ul>` : ""}`;
+    : `<span class="chips"><button class="chip" data-action="saved-load-ask" data-id="${esc(p.id)}">Load</button>${room ? `<button class="chip" data-action="saved-add" data-id="${esc(p.id)}">Add as a new profile</button>` : ""}<button class="chip" data-action="saved-file" data-id="${esc(p.id)}">Save as a file</button><button class="chip" data-action="saved-delete-ask" data-id="${esc(p.id)}">Delete</button></span>`}</li>`).join(""), own = rows(ui.saved.filter((p) => !p.auto)), auto = rows(ui.saved.filter((p) => p.auto));
+  return `<h3>Saved in the hub</h3><p>Keeps everything in this profile, as many as you like. The keyboard itself holds ${MAX_PROFILES}.</p>${button}${own ? `<ul class="saved-list">${own}</ul>` : ""}${auto ? `<h3>Kept by the hub, just in case</h3><p class="hint">What was in a profile before it was replaced or deleted. The last five stay.</p><ul class="saved-list auto">${auto}</ul>` : ""}`;
 }
 
 function profilesPanel(data: KeyboardData, ui: KeyboardUi): string {

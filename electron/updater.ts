@@ -99,3 +99,19 @@ export function createUpdater({ current, dir, getJson, download, start, stallMs 
     },
   };
 }
+
+/** The version last seen on GitHub, and when it was looked. */
+export interface Noticed { at: number; version: string }
+interface NoticeParts { current: string; now?(): number; isOn(): boolean; get(): Noticed | null; set(n: Noticed): void; check(): Promise<UpdateView> }
+/** The newest version if it is newer than this one, for who asked to be told. Looks at most once a day; any trouble stays silent. */
+export function createNotice({ current, now = Date.now, isOn, get, set, check }: NoticeParts): () => Promise<string | null> {
+  return async () => {
+    if (!isOn()) return null;
+    let seen = get();
+    if (!seen || Math.abs(now() - seen.at) > 86_400_000) {
+      const u = await check(); if (u.state === "error") return null;
+      set(seen = { at: now(), version: u.state === "available" ? u.version : current });
+    }
+    return isNewer(seen.version, current) ? seen.version : null;
+  };
+}

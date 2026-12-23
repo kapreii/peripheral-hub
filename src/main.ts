@@ -11,6 +11,7 @@ import { applyGeneric, bestInterface, genericKeyboard, genericMouse, type Generi
 import { shortcutFromEvent } from "./core/usb-keys.ts";
 import type { LatestFirmware } from "./core/firmware-source.ts";
 import type { PhotoRequest } from "./core/photos.ts";
+import type { BackupContents } from "../electron/backup.ts";
 import type { SavedProfile } from "../electron/profile-library.ts";
 import type { UpdateView } from "../electron/updater.ts";
 import type { Photo, PhotoQuery } from "../electron/photo-service.ts";
@@ -73,7 +74,11 @@ declare global {
   interface Window {
     hub?: {
       /** Keyboard profiles kept in the hub. */
-      profiles?: { list(): Promise<SavedProfile[]>; get(id: string): Promise<unknown>; save(profile: unknown, over?: string): Promise<SavedProfile[]>; remove(id: string): Promise<SavedProfile[]> };
+      profiles?: { list(): Promise<SavedProfile[]>; get(id: string): Promise<unknown>; save(profile: unknown, over?: string): Promise<SavedProfile[]>; remove(id: string): Promise<SavedProfile[]>; /** A safety copy, before something replaces it. */ keep?(profile: unknown, why: string): Promise<SavedProfile[]> };
+      /** Everything set up in the hub, in one file. null: the user picked none. */
+      backup?: { save(): Promise<{ file: string } | { error: string } | null>; open(): Promise<BackupContents | { error: string } | null>; apply(): Promise<string | null> };
+      /** A newer version than this one, for who switched the notice on. */
+      updateNotice?(): Promise<string | null>;
       /** Windows' sound devices, and the voice filters. */
       sound?: SoundBridge; filters?: FiltersBridge;
       /** Camera settings kept in the hub. */
@@ -666,6 +671,12 @@ async function paint(hex: string) {
     (ops) => keys.length ? ops.setKeyColors(Object.fromEntries(keys.map((k) => [k, color]))) : ops.setRgbColor(color));
 }
 
+const nameOf = (slot: number) => model.keyboard?.data?.profileNames[slot] || `Profile ${slot + 1}`;
+/** Keeps a copy in the hub of what is about to be replaced or deleted. If it can't be read, nothing is replaced. */
+async function keepFirst(ops: WootingOps, name: string, why: string) {
+  const file = await ops.exportProfile(name);
+  kbUi.saved = await window.hub?.profiles?.keep?.(file, why).catch((e: Error) => { diag.add("error", `safety copy: ${e.message}`); return undefined; }) ?? kbUi.saved;
+}
 const activeName = () => { const d = model.keyboard?.data; return d && d.activeProfile !== null ? d.profileNames[d.activeProfile] ?? `Profile ${d.activeProfile + 1}` : "Profile"; };
 let chosenBackup: ProfileBackup | null = null;
 function saveFile(name: string, text: string) {
@@ -744,6 +755,7 @@ root.addEventListener("click", async (e) => {
       model.view = "settings"; mouseUi.capturing = null; draw();
       model.app = await window.hub?.settings?.().catch(() => null) ?? model.app; // Windows may have changed its mind meanwhile
       if (model.view === "settings") draw();
+      if (model.newVersion && !model.update) root.querySelector<HTMLElement>('[data-action="update-check"]')?.click(); // already known to be out: show what is in it
       break;
     case "update-check": {
       const show = (u: UpdateView | null) => { model.update = u; if (model.view === "settings") draw(); };
@@ -757,6 +769,24 @@ root.addEventListener("click", async (e) => {
       model.update = { state: "downloading", version: u.version, percent: 0 }; draw();
       const wrong = await window.hub!.installUpdate!().catch((e: Error) => e.message);
       if (wrong) { model.update = { state: "error", error: wrong }; draw(); }
+      break;
+    }
+    case "backup-save": {
+      const done = await window.hub!.backup!.save().catch((e: Error) => ({ error: e.message }));
+      if (done) { if ("error" in done) problem(`The backup could not be saved: ${done.error}`); else say(`Everything is in "${done.file}".`); }
+      break;
+    }
+    case "backup-open": {
+      const found = await window.hub!.backup!.open().catch((e: Error) => ({ error: e.message }));
+      if (!found) break;
+      if ("error" in found) { problem(found.error); break; }
+      model.backup = found; if (model.view === "settings") draw(); break;
+    }
+    case "backup-no": model.backup = null; draw(); break;
+    case "backup-yes": {
+      model.backup = null; draw();
+      const wrong = await window.hub!.backup!.apply().catch((e: Error) => e.message);
+      if (wrong) problem(`The backup could not be brought back: ${wrong}`); else say("Everything is back. The hub starts its page anew.");
       break;
     }
     case "own-photo": chooseOwnPhoto(d.id!); break;
@@ -819,7 +849,7 @@ root.addEventListener("click", async (e) => {
     case "profile-delete": {
       const slot = Number(d.slot);
       // The keyboard may have been switched meanwhile; keyboardWrite refuses then, so the right profile goes.
-      await keyboardWrite("profile-delete", "Deleting the profile", (ops) => ops.removeProfile(slot), false);
+      await keyboardWrite("profile-delete", "Deleting the profile", async (ops) => { await keepFirst(ops.forProfile(slot), nameOf(slot), "before it was deleted"); await ops.removeProfile(slot); }, false);
       break;
     }
     case "kb-tab": kbUi.tab = d.tab as KbTab; kbUi.picked = null; kbUi.enter = true; remembered.tab = kbUi.tab; remember(); draw(); kbUi.enter = false; break;
@@ -859,12 +889,12 @@ root.addEventListener("click", async (e) => {
     case "profile-copy": {
       const slot = Number(d.slot), wrong = profileProblem(slot, model.keyboard?.status?.profileCount ?? null);
       if (wrong) return problem(wrong);
-      await keyboardWrite("copy", "Copying the profile", async (ops) => importProfile(ops.forProfile(slot), await ops.exportProfile(activeName())));
+      await keyboardWrite("copy", "Copying the profile", async (ops) => { await keepFirst(ops.forProfile(slot), nameOf(slot), `before "${activeName()}" was copied over it`); await importProfile(ops.forProfile(slot), await ops.exportProfile(activeName())); });
       break;
     }
     case "profile-export": { const file = await readProfile(); if (file) saveProfileFile(file); break; }
     case "profile-save": {
-      const same = kbUi.saved?.find((p) => p.name === activeName());
+      const same = kbUi.saved?.find((p) => !p.auto && p.name === activeName());
       if (same) { kbUi.confirmSave = same.id; draw(); } else await saveToHub();
       break;
     }
@@ -873,7 +903,7 @@ root.addEventListener("click", async (e) => {
     case "saved-load-ask": kbUi.confirmLoad = d.id!; draw(); break;
     case "saved-load": {
       const file = await savedProfile(d.id!);
-      if (file) await keyboardWrite("saved-load", `Loading "${file.name}"`, async (ops) => { await importProfile(ops, file); await ops.rename(file.name); }, "light");
+      if (file) await keyboardWrite("saved-load", `Loading "${file.name}"`, async (ops) => { await keepFirst(ops, activeName(), `before "${file.name}" was loaded`); await importProfile(ops, file); await ops.rename(file.name); }, "light");
       break;
     }
     case "saved-add": {
@@ -888,7 +918,7 @@ root.addEventListener("click", async (e) => {
     case "profile-import-yes": {
       const file = chosenBackup;
       chosenBackup = null;
-      if (file && confirmed) await keyboardWrite("import", "Restoring the backup", (ops) => importProfile(ops, file), "light");
+      if (file && confirmed) await keyboardWrite("import", "Restoring the backup", async (ops) => { await keepFirst(ops, activeName(), "before a file was loaded"); await importProfile(ops, file); }, "light");
       break;
     }
     case "pick-code": kbUi.picked = kbUi.picked === Number(d.code) ? null : Number(d.code); draw(); break;
@@ -1059,8 +1089,9 @@ root.addEventListener("change", async (e) => {
       remembered.textSize = lookFrom({ textSize: value }).textSize; remember(); return draw();
     case "bold": case "calm": remembered[edit] = checked; remember(); return draw();
     case "diy": mouseUi.diy = checked; return draw();
-    case "openAtLogin": case "startHidden": case "closeToTray":
+    case "openAtLogin": case "startHidden": case "closeToTray": case "tellUpdates":
       try { model.app = await window.hub!.saveSettings!({ [edit]: checked }); } catch { problem("Windows did not accept that. Nothing was changed."); }
+      if (edit === "tellUpdates") lookForNew();
       return draw();
     case "photoColor": {
       const q = photoRequest(el.dataset.id!);
@@ -1289,6 +1320,9 @@ window.hub?.onUpdateProgress?.((percent) => {
   model.update.percent = percent;
   if (model.view === "settings") draw();
 });
+/** Once a day at most, and only for who asked for it (electron/updater.ts). */
+const lookForNew = () => void window.hub?.updateNotice?.().then((v) => { if (v !== (model.newVersion ?? null)) { model.newVersion = v; draw(); } }, () => {});
+lookForNew(); setInterval(lookForNew, 3_600_000);
 window.hub?.settings?.().then((app) => { model.app = app; if (model.view === "settings") draw(); }, () => {});
 
 if (model.webhid) {

@@ -19,13 +19,16 @@ const LOOK_MS = 5000, LIGHTS_MS = 1500, OBS_MS = 20_000;
 export function createDecks({ store, sound, pixels, toJpeg, openPath, openAddress, filtersOn, toggleFilters, play, changed, log }: Parts) {
   let micMuted = false;
   const obs = createObs({ socket: (url) => new WebSocket(url) as never, config: () => store.obs(), changed: () => { void service.lights(); changed(); } });
-  const act = createActions({ openPath, openAddress, send: sendKeys, sound, toggleFilters, play, obs });
+  const lookAtMic = async () => { micMuted = (await sound.list()).find((d) => d.flow === "in" && d.isDefault)?.muted ?? false; };
+  const carryOut = createActions({ openPath, openAddress, send: sendKeys, sound, toggleFilters, play, obs });
+  /** The key that muted the microphone shows it right away; other ways to mute it are noticed by the timer below. */
+  const act: typeof carryOut = async (a) => { const wrong = await carryOut(a); if (a.do === "mic") await lookAtMic(); return wrong; };
   const service = createDeckService({ find: findDecks, open: (f) => openDeck(f, toJpeg), load: store.load, save: store.save, act, pixels, live: () => ({ mic: micMuted, filters: filtersOn(), record: obs.state.record, stream: obs.state.stream }), changed, log });
   const uses = (what: string) => service.view().some((d) => d.state === "on" && d.deck.pages.some((p) => Object.values(p.keys).some((k) => k.action.do === what)));
   // Decks are looked for while one that is switched on is missing; a pulled out one says so itself.
   const timers = [
     setInterval(() => { const v = service.view(); if (store.anyOn() && (!v.length || v.some((d) => d.deck.on && d.state !== "on"))) void service.refresh(); }, LOOK_MS),
-    setInterval(() => { if (!service.active) return; void (async () => { if (uses("mic")) micMuted = (await sound.list()).find((d) => d.flow === "in" && d.isDefault)?.muted ?? false; await service.lights(); })(); }, LIGHTS_MS),
+    setInterval(() => { if (!service.active) return; void (async () => { if (uses("mic")) await lookAtMic(); await service.lights(); })().catch((e: Error) => log(`deck: ${e.message}`)); }, LIGHTS_MS),
     setInterval(() => { if (!obs.state.connected && uses("obs")) void obs.connect(); }, OBS_MS),
   ];
   return {

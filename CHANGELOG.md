@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.14.0 (2026-12-23)
+
+A review of the whole program. Each fix has a test that failed before it.
+
+New:
+
+- **Backup:** Settings > Backup puts everything you set up in the hub into one file: looks, saved keyboard profiles, Stream Deck pages, voice filters, camera settings and your own pictures. Before one is brought back, the hub says what is in it
+- **Safety copies:** before a keyboard profile is replaced or deleted, the hub keeps what was in it. The last five are under Profiles
+- **Tell me when a new version is out:** looks once a day. Off until you switch it on
+- **Copy diagnostics** is now in Settings, for every device. It also holds what went wrong in the background and what a HyperX headset answered
+- OBS on another port than the usual one can be used
+- The hub's program file can't be used any more to run other code, and a changed one doesn't start
+
+Fixed:
+
+- A crashed window stayed empty until you restarted the hub. It now comes back by itself, and so do the voice filters
+- Screens for microphones, webcams and controllers waited for slow devices before they opened (three seconds with a slow microphone), and could pull you back after you had already gone elsewhere. They open at once now
+- An update that stopped halfway through its download hung forever, and a download arriving in uneven pieces could be put together in the wrong order. The checksum always refused such a file, but the update then failed for no visible reason
+- Settings could fail to save while a virus scanner or backup program held the file for a moment
+- The window forgot that it was maximized
+- Text you were typing, such as the OBS password, could disappear when the page redrew itself
+- A new OBS password or port only counted once the attempt with the old one had given up
+- The red frame on a Stream Deck's mute key could come late
+- Two parts of the program could each start the Stream Deck service at the same moment
+
 ## 0.13.1 (2026-12-22)
 
 - The Back arrow is always there on every page, also while the bar on the left is out

@@ -2,10 +2,12 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, powerMonit
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, join } from "node:path";
+import { readFile, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { fits, keepsRunning, merge, startsHidden, STARTUP_ARG, type AppSettings } from "./app-settings.ts";
 import { allowHidDevice, isAppPage, pickHidDevice } from "./device-policy.ts";
 import { createPhotoService } from "./photo-service.ts";
+import { createBackup } from "./backup.ts";
 import { createJournal } from "./journal.ts";
 import { createProfileLibrary } from "./profile-library.ts";
 import { readSettings, writeSafely } from "./settings-file.ts";
@@ -13,7 +15,7 @@ import { createRevival, once, readCapped } from "./steady.ts";
 import { createCameraList, windowsDevices } from "./windows-cameras.ts";
 import { createUnblock } from "./sound/unblock.ts";
 import { createSoundService } from "./sound/service.ts";
-import { createUpdater } from "./updater.ts";
+import { createNotice, createUpdater } from "./updater.ts";
 import { createFirmwareService } from "../src/core/firmware-service.ts";
 import type { EngineConfig, EngineState, PlayAnswer } from "../src/engine.ts";
 import { createSoundboard } from "./deck/soundboard.ts";
@@ -100,7 +102,7 @@ const login = { path: process.execPath, args: [STARTUP_ARG] };
 /** What the settings screen shows. Windows is asked every time, since the switch also exists in Task Manager. */
 function settingsView() {
   const w = app.getLoginItemSettings(login);
-  return { startHidden: settings.startHidden, closeToTray: settings.closeToTray, openAtLogin: w.openAtLogin, blockedByWindows: w.openAtLogin && w.executableWillLaunchAtLogin === false };
+  return { startHidden: settings.startHidden, closeToTray: settings.closeToTray, tellUpdates: settings.tellUpdates, openAtLogin: w.openAtLogin, blockedByWindows: w.openAtLogin && w.executableWillLaunchAtLogin === false };
 }
 
 // ---- window and tray
@@ -279,6 +281,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("profiles:list", () => library.list());
     ipcMain.handle("profiles:get", (_e, id) => library.get(id));
     ipcMain.handle("profiles:save", (_e, profile, over) => library.save(profile, over));
+    ipcMain.handle("profiles:keep", (_e, profile, why) => library.keep(profile, String(why)));
     ipcMain.handle("profiles:remove", (_e, id) => library.remove(id));
     ipcMain.handle("settings:get", () => settingsView());
     ipcMain.handle("journal", () => journal.lines());
@@ -337,7 +340,33 @@ if (!app.requestSingleInstanceLock()) {
     let left = false;
     app.on("will-quit", (e) => { if (!decks || left) return; e.preventDefault(); left = true; void Promise.race([decks.stop(), new Promise((r) => setTimeout(r, 1500))]).finally(() => app.quit()); });
 
+    // Everything in one file. The page only says when; where to is picked in Windows' own window.
+    const backup = createBackup({ app: app.getVersion(), settings: () => settings, saveSettings: save, library, store, photos }), wrong = (e: unknown) => ({ error: (e as Error).message });
+    const JSONS = [{ name: "Peripheral Hub backup", extensions: ["json"] }];
+    ipcMain.handle("backup:save", async () => {
+      if (!win) return null;
+      const day = new Date(), stamp = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+      const r = await dialog.showSaveDialog(win, { title: "Save everything in the hub", defaultPath: join(app.getPath("documents"), `Peripheral Hub backup ${stamp}.json`), filters: JSONS });
+      if (r.canceled || !r.filePath) return null;
+      try { await writeFile(r.filePath, await backup.collect(), { flush: true }); return { file: basename(r.filePath) }; } catch (e) { note(`backup: ${(e as Error).message}`); return wrong(e); }
+    });
+    ipcMain.handle("backup:open", async () => {
+      if (!win) return null; const r = await dialog.showOpenDialog(win, { title: "Bring a backup back", properties: ["openFile"], filters: JSONS });
+      const path = r.canceled ? undefined : r.filePaths[0]; if (!path) return null;
+      try { if ((await stat(path)).size > 200_000_000) throw new Error("That file is too large to be a backup of this hub."); return backup.open(await readFile(path, "utf8")); } catch (e) { return wrong(e); }
+    });
+    ipcMain.handle("backup:apply", async () => {
+      try {
+        await backup.apply(); win?.setBackgroundColor(settings.ground); updateTray(); runFilters();
+        for (const d of decks?.now().decks ?? []) await decks!.set(d.id, store.load(d.id));
+        setTimeout(() => win?.webContents.reload(), 300); // the page reads its look only when it starts
+        return null;
+      } catch (e) { note(`backup: ${(e as Error).message}`); return (e as Error).message; }
+    });
+
     const updates = updater();
+    const notice = createNotice({ current: app.getVersion(), isOn: () => settings.tellUpdates, get: () => settings.noticed, set: (noticed) => save({ noticed }), check: () => updates.check() });
+    ipcMain.handle("update:notice", () => notice());
     ipcMain.handle("update:check", () => updates.check());
     ipcMain.handle("update:install", async (e) => {
       try { await updates.install((percent) => { if (!e.sender.isDestroyed()) e.sender.send("update:progress", percent); }); return null; } catch (err) { return (err as Error).message; }

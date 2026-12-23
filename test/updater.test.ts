@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { createUpdater, isNewer, LATEST, readRelease } from "../electron/updater.ts";
+import { createNotice, createUpdater, isNewer, LATEST, readRelease, type UpdateView } from "../electron/updater.ts";
 
 const file = new TextEncoder().encode("the installer"), sha = createHash("sha256").update(file).digest("hex");
 const URL_ = "https://github.com/kapreii/peripheral-hub/releases/download/v1.2.0/Peripheral-Hub-Setup-1.2.0.exe";
@@ -74,4 +74,19 @@ test("the downloaded installer is thrown away at the next start", async () => {
   const u = createUpdater({ current: "1.2.0", dir, getJson: async () => ({ status: 200, body: null }), download: async () => {}, start: async () => {} });
   await u.tidy(); expect(existsSync(dir)).toBe(false);
   await u.tidy(); // nothing there: fine too
+});
+
+describe("the notice about a new version, for who switched it on", () => {
+  const DAY = 86_400_000;
+  function setup(over = {}) {
+    let now = 10 * DAY, asked = 0, on = true, kept: { at: number; version: string } | null = null, answer: UpdateView = { state: "available", version: "1.2.0", notes: "" };
+    const look = createNotice({ current: "1.0.0", now: () => now, isOn: () => on, get: () => kept, set: (v) => { kept = v; }, check: async () => { asked++; return answer; }, ...over });
+    return { look, get asked() { return asked; }, later: (ms: number) => { now += ms; }, off: () => { on = false; }, says: (a: UpdateView) => { answer = a; } };
+  }
+  test("switched off, GitHub is never asked", async () => { const s = setup(); s.off(); expect(await s.look()).toBeNull(); expect(s.asked).toBe(0); });
+  test("GitHub is asked once a day, however often the window is opened", async () => {
+    const s = setup(); for (let i = 0; i < 5; i++) expect(await s.look()).toBe("1.2.0"); expect(s.asked).toBe(1); s.later(DAY + 1); s.says({ state: "available", version: "1.3.0", notes: "" }); expect(await s.look()).toBe("1.3.0"); expect(s.asked).toBe(2);
+  });
+  test("nothing newer, or no internet: silence", async () => { const s = setup(); s.says({ state: "current" }); expect(await s.look()).toBeNull(); s.later(2 * DAY); s.says({ state: "error", error: "offline" }); expect(await s.look()).toBeNull(); });
+  test("after the update the notice is gone, also on the same day", async () => { expect(await setup({ current: "1.2.0" }).look()).toBeNull(); });
 });

@@ -58,7 +58,7 @@ Laid out like Wootility: tabs on the left, a picture of your keyboard on top (it
 - **Advanced Keys:** Rappy Snappy, Snappy Tappy (SOCD, with all 5 priority modes), Dynamic Keystroke (4 bindings × 4 press points), Mod Tap (with hold time) and Toggle Key. How often their actions are sent can be slowed down for games that miss short presses. Active ones are listed with a Remove button and marked on the keyboard picture.
 - **RGB Settings:** paint selected keys or the whole keyboard, brightness, and 16 effects with their own options (speed, direction, theme and so on). During Tachyon the brightness stops at 70 %, which you can lift after a warning.
 - **Profiles:** add up to four (a copy of the current one or a clean start), switch, rename, copy to another one and delete. Adding and deleting needs keyboard firmware 2.10 or newer.
-- **Saved in the hub:** keep as many profiles as you like in the hub itself, and load any of them back onto the keyboard. You can still save one to a file, to share it or keep it elsewhere. The timers for dimming the lights, the debounce filter and Num Lock are here too. If you switch profile on the keyboard itself, the hub follows.
+- **Saved in the hub:** keep as many profiles as you like in the hub itself, and load any of them back onto the keyboard. Before a profile is replaced or deleted, the hub keeps a copy of what was in it, so you can go back; the last five stay. You can still save one to a file, to share it or keep it elsewhere. The timers for dimming the lights, the debounce filter and Num Lock are here too. If you switch profile on the keyboard itself, the hub follows.
 - **Saved and running:** the keyboard holds a saved profile and a copy it runs. The hub loads what it saved right away, and says so when the keyboard is doing something else, with one button to put it right.
 - **Firmware check:** compares your firmware with the newest one named in Wooting's public release notes. Install updates with Wootility.
 
@@ -117,6 +117,8 @@ Knobs and buttons on a device itself, like the gain and pattern knobs of a Blue 
 - Start with Windows, start in the tray, and keep running in the tray when you close the window. All three are off until you switch them on. "Start with Windows" adds one entry for your user account; if you move the hub's folder, switch it off and on again
 - The sidebar slides away with the button in its corner, and stays the way you left it
 - Device photos: on or off, the mouse's color, or a picture of your own (the mouse itself does not report its color, so it starts on black)
+- **Backup:** everything you set up in the hub in one file, for a new PC or before Windows is installed again. Before one is brought back, the hub says what is in it. Your OBS password is left out
+- **Updates:** look for one yourself, or let the hub tell you when a new version is out (off until you switch it on)
 
 Everything you choose is saved right away in `%appdata%\peripheral-hub`, and stays through restarts and updates.
 
@@ -144,7 +146,7 @@ The hub contacts the internet for three things only:
 
 - **wooting.io**, to read the public firmware release notes.
 - **Product photos.** It looks up the model name of your keyboard and mouse on the maker's own website and downloads the picture. Photos stay on your computer and are checked again after 30 days. You can switch this off in Settings.
-- **github.com**, to look for a newer version, only when you press **Check for updates**. An update is only started when its checksum is the one GitHub lists.
+- **github.com**, to look for a newer version, only when you press **Check for updates**, or once a day if you switch on **Tell me when a new version is out**. An update is only started when its checksum is the one GitHub lists.
 
 It never sends serial numbers or anything you type. The microphone is opened only while you use the live level or the test recording, or while the voice filters are on. What it hears stays in the computer's memory and is never saved or sent. A webcam is on only while its picture is shown in the hub, and nothing is recorded. OBS is only talked to on this computer, and only when a key uses it.
 
@@ -181,7 +183,7 @@ npm run icon           # draws the icon again (needs rsvg-convert)
 | `.github/workflows/build.yml` | Tests every change on Windows with the real installer, and publishes a release when you press Run workflow |
 | `docs/` | What is known about both USB protocols, and where each fact came from |
 
-**Something doesn't save?** On the keyboard screen, open **Diagnostics** at the bottom and press **Copy diagnostics**. Put the text in an [issue](https://github.com/kapreii/peripheral-hub/issues). It holds the settings traffic with your devices, never what you type or your keyboard's serial number.
+**Something doesn't save?** Open **Settings**, go to **Something not working?** and press **Copy diagnostics** right after it happened. It covers every device. Put the text in an [issue](https://github.com/kapreii/peripheral-hub/issues). It holds the settings traffic with your devices, never what you type or your keyboard's serial number.
 
 **Adding a device:** for a new brand, a driver in the [OpenMouse project](https://github.com/OpenMouse-Project) makes it work here too. Other Wooting boards need their key positions in `src/drivers/wooting/layout.ts`. Other G-Wolves mice need their own memory map, because addresses differ between models. Please only add writes that were confirmed on a real device.
 

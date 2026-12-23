@@ -8,6 +8,7 @@ import type { DeckScreenView } from "../gear/deck-screen.ts";
 import { deckScreen } from "./deck-view.ts";
 import { cameraScreen } from "./camera-view.ts";
 import { padScreen } from "./pad-view.ts";
+import type { BackupContents } from "../../electron/backup.ts";
 import { batteryText, soundScreen, type SoundView } from "./sound-view.ts";
 import { firmwareStatus } from "../core/firmware.ts";
 import type { LatestFirmware } from "../core/firmware-source.ts";
@@ -97,6 +98,10 @@ export interface HubModel {
   version?: string;
   /** What the last look for a newer version said. */
   update?: UpdateView | null;
+  /** A newer version that is out, for who wants to be told. */
+  newVersion?: string | null;
+  /** A backup that was opened and waits for a yes. */
+  backup?: BackupContents | null;
   /** The first look for devices has not finished. */
   scanning?: boolean;
   /** Set for the first draw after changing screens. */
@@ -170,7 +175,7 @@ function rail(m: HubModel): string {
   return `<nav class="rail" id="rail" aria-label="Peripheral Hub"><span class="brand">Peripheral Hub</span>
 ${item(m.view === "home", `data-action="home"`, NAV.home, "Your setup")}
 ${devices ? `<span class="rail-head">Devices</span>${devices}` : ""}
-<span class="rail-end">${item(m.view === "settings", `data-action="settings"`, NAV.settings, "Settings")}</span></nav>`;
+<span class="rail-end">${item(m.view === "settings", `data-action="settings"`, NAV.settings, "Settings", m.newVersion ? "Update" : "")}</span></nav>`;
 }
 
 const padName = (c: Controller) => `${c.brand} ${c.name}`.trim();
@@ -194,7 +199,7 @@ function settings(m: HubModel): string {
   const photo = (id: string) => m.photos?.[id] ?? null;
   const rows: LookRow[] = [...(m.keyboard ? [{ id: "keyboard", name: m.keyboard.name, photo: photo("keyboard") }] : []), ...(m.mouse ? [{ id: "mouse", name: m.mouse.name, photo: photo("mouse") }] : []),
     ...(m.others ?? []).map((o) => ({ id: o.id, name: fullName(o), photo: photo(o.id) }))];
-  return `${top("Settings")}${settingsScreen(m.app ?? null, m.look ?? DEFAULT_LOOK, rows, esc(m.version ?? ""), m.update ?? null)}`;
+  return `${top("Settings")}${settingsScreen(m.app ?? null, m.look ?? DEFAULT_LOOK, rows, esc(m.version ?? ""), m.update ?? null, m.newVersion ?? null, m.backup ?? null)}`;
 }
 
 function home(m: HubModel): string {

@@ -387,7 +387,7 @@ describe("opening a device", () => {
 
 describe("the way back", () => {
   test("every screen but the home screen has a Back button at the start of its title, and it leads home", () => {
-    const app = { startHidden: false, closeToTray: false, openAtLogin: false, blockedByWindows: false }, other = { id: "3434:0b10", vendorId: 0x3434, productId: 0x0b10, kind: "keyboard" as const, brand: "Keychron", name: "Q1 HE" };
+    const app = { startHidden: false, closeToTray: false, tellUpdates: false, openAtLogin: false, blockedByWindows: false }, other = { id: "3434:0b10", vendorId: 0x3434, productId: 0x0b10, kind: "keyboard" as const, brand: "Keychron", name: "Q1 HE" };
     for (const view of ["keyboard", "mouse", "other", "settings"] as const) {
       show({ ...base, view, app, keyboard: kb(), mouse: ms(), others: [other], other: { device: other, loading: false, error: null, note: null, facts: [], controls: null } });
       const back = qa("header .back"); expect(back, view).toHaveLength(1);
@@ -490,7 +490,7 @@ describe("photos", () => {
 });
 
 describe("the settings screen", () => {
-  const app = { openAtLogin: false, startHidden: false, closeToTray: false, blockedByWindows: false };
+  const app = { openAtLogin: false, startHidden: false, closeToTray: false, tellUpdates: false, blockedByWindows: false };
   const box = (name: string) => q(`input[type="checkbox"][data-edit="${name}"]`) as HTMLInputElement;
   test("the bar on the left leads to every device and to the settings, from every screen, and shows where you are", () => {
     const other = { id: "1:2", vendorId: 1, productId: 2, kind: "mouse" as const, brand: "A", name: "B" };

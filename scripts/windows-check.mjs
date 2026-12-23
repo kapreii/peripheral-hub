@@ -1,7 +1,7 @@
 // Installs the freshly built hub on a real Windows, uses it, updates it and removes it again. Run by GitHub for every
 // change (.github/workflows/build.yml): node scripts/windows-check.mjs release/Peripheral-Hub-Setup-x.y.z.exe
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readdirSync, readSync, writeFileSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import puppeteer from "puppeteer-core";
 
@@ -28,6 +28,15 @@ const room = () => Number(ps(`Add-Type -Name F -Namespace W -MemberDefinition '[
 const mb = room(); check("takes less than 180 MB on the disk", mb > 50 && mb < 180, `${mb} MB`);
 check("a shortcut in the start menu", existsSync(join(process.env.APPDATA, "Microsoft/Windows/Start Menu/Programs/Peripheral Hub.lnk")));
 
+// The hub's program file must not be a way to run something else under the hub's name.
+{ const out = (env, ...args) => { try { return execFileSync(exe, args, { env: { ...process.env, ...env }, encoding: "utf8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] }); } catch (e) { return String(e.stdout ?? ""); } };
+  const said = out({ ELECTRON_RUN_AS_NODE: "1" }, "-e", "console.log('ran '+'something')"); check("its program file runs no other code", !said.includes("ran something"), said.trim().slice(0, 80));
+  ps(`Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue | Stop-Process -Force; exit 0`); await wait(1500);
+  const asar = join(dir, "resources", "app.asar"), size = 16, fd = openSync(asar, "r+"), was = Buffer.alloc(size), at = readFileSync(asar).indexOf("requestSingleInstanceLock");
+  readSync(fd, was, 0, size, at); writeSync(fd, Buffer.alloc(size, 0x20), 0, size, at); start(); await wait(8000);
+  const opened = await fetch(`http://127.0.0.1:${PORT}/json/list`).then((r) => r.json()).then((l) => l.some((t) => isHub(t.url)), () => false); check("a changed program is not started", at > 0 && !opened, `at ${at}`);
+  ps(`Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue | Stop-Process -Force; exit 0`); await wait(1500); writeSync(fd, was, 0, size, at); closeSync(fd); }
+
 start(); let p = await page();
 if (!p) { check("opens its window", false, `${running()} processes`); process.exit(1); }
 const errors = []; p.on("pageerror", (e) => errors.push(e.message));
@@ -46,7 +55,7 @@ await openSettings(); await p.waitForSelector('[data-edit="openAtLogin"]');
 const on = await flip("openAtLogin"), entry = startEntry();
 check("Start with Windows adds its entry", on && entry.includes("Peripheral Hub.exe") && entry.includes("--startup"), entry.replace(/\s+/g, " ").trim());
 await p.click('[data-action="update-check"]');
-check("Check for updates gets an answer from GitHub", await until(() => p.$eval("[data-updates]", (e) => /newest version|is out|installer isn't ready/.test(e.textContent)), 25_000), await p.$eval("[data-updates]", (e) => e.textContent.replace(/\s+/g, " ").slice(0, 160)));
+check("Check for updates gets an answer from GitHub", await until(() => p.$eval("[data-updates]", (e) => /newest version|is out|installer isn't ready|questions an hour/.test(e.textContent)), 25_000), await p.$eval("[data-updates]", (e) => e.textContent.replace(/\s+/g, " ").slice(0, 160)));
 check("closing to the tray can be switched on", await flip("closeToTray"));
 
 const gone = () => until(async () => { const l = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); return !l.some((t) => isHub(t.url)); }, 10_000);
@@ -92,6 +101,19 @@ await pick(); await wait(400); const chosen = await look();
 ps(`Get-Process -Name 'Peripheral Hub' | Stop-Process -Force`); await wait(1500); start(); p = await page(); await wait(500);
 check("settings survive the program being killed", (await look()) === chosen && chosen.startsWith("custom #"), `${chosen} -> ${await look()}`);
 const saves = JSON.stringify(await p.evaluate(() => window.hub.profiles.save({ kind: "x", name: "Main", blocks: {} }).then((l) => l.map((e) => e.name))));
+
+// The page dies: the hub brings it back by itself, with everything as it was.
+{ const c = await p.createCDPSession(); c.send("Page.crash").catch(() => {}); await wait(3000); p = await page();
+  check("a crashed page comes back by itself", !!p && (await until(async () => (await look()) === chosen, 10_000)), p ? await look() : "no page");
+  check("and the diagnostics say what happened", /window: /.test(await p.evaluate(() => window.hub.journal()).then((l) => JSON.stringify(l)))); }
+// Another program (a virus scanner, a backup) holds the settings file for a moment while the hub writes it.
+{ const file = join(process.env.APPDATA, "peripheral-hub", "settings.json"), hold = spawn("powershell", ["-NoProfile", "-Command", `$f=[IO.File]::Open('${file}','Open','Read','Read'); Start-Sleep -Milliseconds 350; $f.Close()`], { stdio: "ignore" });
+  const over = new Promise((r) => hold.on("exit", r)); let n = 0; while (hold.exitCode === null) { await p.evaluate((n) => window.hub.saveSettings({ look: { textSize: 100 + (n % 5) * 5 } }), n++).catch(() => {}); await wait(20); } await over;
+  await p.evaluate(() => window.hub.saveSettings({ look: { textSize: 120 } })); await wait(300); check("settings are kept while another program holds the file", JSON.parse(readFileSync(file, "utf8")).look.textSize === 120, `${n} times`); await pick(); await wait(400); }
+check("the window stays maximized", await (async () => {
+  const at = async () => { const c = await p.createCDPSession(), { windowId, bounds } = await c.send("Browser.getWindowForTarget"); return { c, windowId, state: bounds.windowState }; };
+  const a = await at(); await a.c.send("Browser.setWindowBounds", { windowId: a.windowId, bounds: { windowState: "maximized" } }); await wait(800);
+  await p.evaluate(() => window.close()); await gone(); start(); p = await page(); await wait(500); const b = await at(); await b.c.send("Browser.setWindowBounds", { windowId: b.windowId, bounds: { windowState: "normal" } }); await wait(500); return b.state === "maximized"; })());
 
 // The installer runs over the open hub, the way the hub starts it for an update.
 const before = ps(`(Get-Process -Name 'Peripheral Hub' | Sort-Object StartTime | Select-Object -First 1).Id`);

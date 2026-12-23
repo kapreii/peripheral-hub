@@ -14,8 +14,8 @@ console.log("before:", installed());
 spawn(exe, ["--remote-debugging-port=9333"], { detached: true, stdio: "ignore" }).unref();
 const page = await until(async () => { const b = await puppeteer.connect({ browserURL: "http://127.0.0.1:9333", defaultViewport: null }); const p = (await b.pages()).find((x) => x.url().startsWith("file:")); if (p) await p.waitForSelector("h1", { timeout: 8000 }); return p; }, 60_000);
 await page.evaluate((s) => document.querySelector(s).click(), '[data-action="settings"]'); await wait(800);
-// GitHub needs a moment until a new release is the latest one.
-const offered = await until(async () => { await page.evaluate((s) => document.querySelector(s).click(), '[data-action="update-check"]'); await wait(4000); return page.$('[data-action="update-install"]'); }, 120_000);
+// GitHub needs a moment until a new release is the latest one, and answers GitHub's own machines only so often an hour.
+const offered = await until(async () => { await page.evaluate((s) => document.querySelector(s).click(), '[data-action="update-check"]'); await wait(4000); return page.$('[data-action="update-install"]') ?? (/questions an hour/.test(await page.$eval("[data-updates]", (e) => e.textContent)) && await wait(60_000)); }, 1_100_000);
 console.log("offered:", (await page.$eval("[data-updates]", (e) => e.textContent)).replace(/\s+/g, " ").slice(0, 300));
 if (!offered) process.exit(1);
 await page.evaluate((s) => document.querySelector(s).click(), '[data-action="update-install"]');

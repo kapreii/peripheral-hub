@@ -14,6 +14,9 @@ export interface AppSettings {
   startHidden: boolean;
   /** The theme's ground color, so a new window doesn't flash in another one. */
   ground: string;
+  /** Looks once a day whether a new version is out. Off unless asked for: the hub otherwise never goes to GitHub by itself. */
+  tellUpdates: boolean;
+  noticed: { at: number; version: string } | null;
   /** Where the window was. */
   bounds: Bounds | null;
   /** It filled the screen. */
@@ -24,7 +27,7 @@ export interface AppSettings {
   /** Settings of webcams, by the camera's name: many cameras forget them without power. */
   cameras: Record<string, Record<string, number | string>>;
 }
-export const DEFAULTS: AppSettings = { closeToTray: false, startHidden: false, ground: "#18191b", bounds: null, maximized: false, look: null, sound: { filters: OFF, mic: null, out: null }, cameras: {} };
+export const DEFAULTS: AppSettings = { closeToTray: false, startHidden: false, tellUpdates: false, noticed: null, ground: "#18191b", bounds: null, maximized: false, look: null, sound: { filters: OFF, mic: null, out: null }, cameras: {} };
 /** The page can't fill the disk with it. */
 const LOOK_MAX = 16_000, CAMERAS_MAX = 40;
 /** Windows passes this along when it starts the hub, so a start by hand always opens the window. */
@@ -49,6 +52,8 @@ export function merge(now: AppSettings, change: unknown): AppSettings {
   if (!isObject(change)) return next;
   if (typeof change.closeToTray === "boolean") next.closeToTray = change.closeToTray;
   if (typeof change.startHidden === "boolean") next.startHidden = change.startHidden;
+  if (typeof change.tellUpdates === "boolean") next.tellUpdates = change.tellUpdates;
+  if (isObject(change.noticed) && typeof change.noticed.at === "number" && typeof change.noticed.version === "string" && /^[0-9.]{5,20}$/.test(change.noticed.version)) next.noticed = { at: change.noticed.at, version: change.noticed.version };
   if (typeof change.maximized === "boolean") next.maximized = change.maximized;
   if (typeof change.ground === "string" && /^#[0-9a-f]{6}$/.test(change.ground)) next.ground = change.ground;
   if (isBounds(change.bounds)) { const { x, y, width, height } = change.bounds; next.bounds = { x, y, width, height }; }

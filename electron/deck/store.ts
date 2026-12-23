@@ -17,6 +17,9 @@ export function createDeckStore(file: string, lock: Lock) {
   return {
     load: (id: string): Deck | null => decks.get(id) ?? null,
     save(id: string, deck: Deck) { decks.set(id, deck); write(); },
+    everything: (): Record<string, Deck> => Object.fromEntries(decks),
+    /** Decks from a backup, in place of the ones with the same id. */
+    take(all: Record<string, unknown>) { for (const [id, d] of Object.entries(all).slice(0, 30)) if (/^[0-9a-f-]{1,40}$/.test(id)) decks.set(id, deckFrom(d)); write(); },
     /** Is there a deck the hub should look for by itself? */ anyOn: () => [...decks.values()].some((d) => d.on),
     obs(): ObsConfig { if (open !== null) return { port, password: open }; let password = ""; if (sealed) try { password = lock.open(sealed); } catch { /* from another computer or user */ } return { port, password }; },
     setObs(c: unknown) { if (!isObject(c)) return; port = portFrom(c.port) ?? port; if (typeof c.password === "string" && c.password.length < 200) { open = null; try { sealed = c.password ? lock.seal(c.password) : ""; } catch { sealed = ""; open = c.password; } } write(); },

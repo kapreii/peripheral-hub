@@ -173,10 +173,11 @@ const own = new Map<string, string>(), photoCalls: { name: string; color?: strin
 const paint = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d")!); return c.toDataURL("image/png"); };
 const file = async (name: string) => { const i = new Image(); i.src = `./photos/${name}.png`; try { await i.decode(); } catch { return null; } return paint(i.naturalWidth, i.naturalHeight, (g) => g.drawImage(i, 0, 0)); };
 // The program's own settings, kept the way the desktop shell keeps them.
-const appSettings = { openAtLogin: false, startHidden: false, closeToTray: false, blockedByWindows: false };
+const appSettings = { openAtLogin: false, startHidden: false, closeToTray: false, tellUpdates: query.has("tell"), blockedByWindows: false };
 const asked: unknown[] = [];
 let progress: (percent: number) => void = () => {};
-Object.assign(window, { __app: appSettings, __saved: asked });
+const calls: string[] = [];
+Object.assign(window, { __app: appSettings, __saved: asked, __calls: calls });
 window.hub = {
   settings: async () => ({ ...appSettings }),
   saveSettings: async (change) => { asked.push(change); const { ground: _, ...rest } = change; Object.assign(appSettings, rest); return { ...appSettings }; },
@@ -196,9 +197,16 @@ window.hub = {
     if (/DeathAdder/.test(q.name)) return { src: paint(600, 315, (g) => { const s = g.createLinearGradient(0, 0, 600, 315); s.addColorStop(0, "#063"); s.addColorStop(1, "#000"); g.fillStyle = s; g.fillRect(0, 0, 600, 315); }), site: "www.razer.com", colors: [], color: null, own: false };
     return null;
   },
-  setPhoto: async (q, data) => { if (data) own.set(q.name, data); else own.delete(q.name); return true; },
-  profiles: (() => { let all: { id: string; name: string; savedAt: number; profile: { name: string } }[] = []; const list = () => all.map(({ profile: _, ...p }) => p).reverse();
-    return { list: async () => list(), get: async (id: string) => all.find((p) => p.id === id)?.profile ?? null, remove: async (id: string) => { all = all.filter((p) => p.id !== id); return list(); },
+  setPhoto: async (q, data) => { if ((window as unknown as { __break?: boolean }).__break) throw new Error("something nobody caught"); if (data) own.set(q.name, data); else own.delete(q.name); return true; },
+  updateNotice: async () => (appSettings.tellUpdates && query.has("update") ? "9.9.9" : null),
+  backup: {
+    save: async () => { calls.push("backup-save"); return { file: "Peripheral Hub backup 2026-12-23.json" }; },
+    open: async () => (query.has("badbackup") ? { error: "That is not a backup of this hub, or it is damaged. Nothing was changed." } : { at: Date.UTC(2026, 11, 20, 12), profiles: 3, decks: 1, cameras: 0, photos: 2 }),
+    apply: async () => { calls.push("backup-apply"); return null; },
+  },
+  profiles: (() => { let all: { id: string; name: string; savedAt: number; auto?: string; profile: { name: string } }[] = []; const list = () => all.map(({ profile: _, ...p }) => p).reverse();
+    return { list: async () => list(), get: async (id: string) => all.find((p) => p.id === id)?.profile ?? null,
+      keep: async (profile: unknown, why: string) => { const p = JSON.parse(JSON.stringify(profile)) as { name: string }; all = [...all, { id: `k${all.length}${Date.now()}`, name: p.name, savedAt: Date.now(), auto: why, profile: p }]; return list(); }, remove: async (id: string) => { all = all.filter((p) => p.id !== id); return list(); },
       save: async (profile: unknown, over?: string) => { const p = JSON.parse(JSON.stringify(profile)) as { name: string }, e = { id: over ?? `s${all.length}${Date.now()}`, name: p.name, savedAt: Date.now(), profile: p }; all = [...all.filter((x) => x.id !== over), e]; return list(); } }; })(),
   sound: {
     list: async () => structuredClone(ends),

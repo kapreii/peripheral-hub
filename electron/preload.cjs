@@ -12,7 +12,13 @@ contextBridge.exposeInMainWorld("hub", {
     list: () => ipcRenderer.invoke("profiles:list"),
     get: (id) => ipcRenderer.invoke("profiles:get", id),
     save: (profile, over) => ipcRenderer.invoke("profiles:save", profile, over),
+    keep: (profile, why) => ipcRenderer.invoke("profiles:keep", profile, why),
     remove: (id) => ipcRenderer.invoke("profiles:remove", id),
+  },
+  backup: {
+    save: () => ipcRenderer.invoke("backup:save"),
+    open: () => ipcRenderer.invoke("backup:open"),
+    apply: () => ipcRenderer.invoke("backup:apply"),
   },
   sound: {
     list: () => ipcRenderer.invoke("sound:list"),
@@ -46,6 +52,7 @@ contextBridge.exposeInMainWorld("hub", {
   settings: () => ipcRenderer.invoke("settings:get"),
   journal: () => ipcRenderer.invoke("journal"),
   saveSettings: (change) => ipcRenderer.invoke("settings:save", change),
+  updateNotice: () => ipcRenderer.invoke("update:notice"),
   checkUpdate: () => ipcRenderer.invoke("update:check"),
   installUpdate: () => ipcRenderer.invoke("update:install"),
   onUpdateProgress: (run) => { ipcRenderer.on("update:progress", (_e, percent) => run(percent)); },

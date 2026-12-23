@@ -58,8 +58,10 @@ await p.click('[data-action="update-check"]');
 check("Check for updates gets an answer from GitHub", await until(() => p.$eval("[data-updates]", (e) => /newest version\.|Version [0-9.]+ is out|installer isn't ready|questions an hour/.test(e.textContent)), 25_000), await p.$eval("[data-updates]", (e) => e.textContent.replace(/\s+/g, " ").slice(0, 160)));
 check("closing to the tray can be switched on", await flip("closeToTray"));
 
+// The same message as the X of the window. A page that closes itself would skip what the hub does before it closes.
+const pressX = () => ps(`(Get-Process -Name 'Peripheral Hub' | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).CloseMainWindow()`);
 const gone = () => until(async () => { const l = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); return !l.some((t) => isHub(t.url)); }, 10_000);
-await p.evaluate(() => window.close()); check("closed: the page is gone, the hub stays in the tray", (await gone()) && running() > 0, `${running()} processes, ${ps(`'{0:N0} MB' -f ((Get-Process -Name 'Peripheral Hub' | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`)}`);
+pressX(); check("closed: the page is gone, the hub stays in the tray", (await gone()) && running() > 0, `${running()} processes, ${ps(`'{0:N0} MB' -f ((Get-Process -Name 'Peripheral Hub' | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)`)}`);
 start(); p = await page(); check("starting it again brings the window back", !!p);
 
 // Sound, with a virtual cable standing in for microphone and speakers (build.yml installs it).
@@ -86,7 +88,7 @@ start(); p = await page(); check("starting it again brings the window back", !!p
     // Another program's sound, as Windows sees it: a tone into the cable's other end.
     console.log("NOTE tone:", await p.evaluate(async (name) => { const o = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audiooutput" && d.label.startsWith(name) && !["default", "communications"].includes(d.deviceId)); if (!o) return "no output"; const c = new AudioContext({ sinkId: o.deviceId }), t = c.createOscillator(), g = c.createGain(); g.gain.value = 0.3; t.frequency.value = 600; t.connect(g).connect(c.destination); t.start(); t.stop(c.currentTime + 2.5); setTimeout(() => c.close(), 4000); await c.resume(); return `${o.label}, ${c.state}`; }, `${out.part} (${out.device})`).catch((e) => e.message)); const loud = await peak(3000);
     check("sound: a tone goes through the filters", loud[0] > -50 && loud[1] < loud[0] - 6 && loud[1] > loud[0] - 20 && loud[2] > 10, `quiet ${still.map((x) => x.toFixed(0))}, tone ${loud.map((x) => x.toFixed(0))}`);
-    await p.evaluate(() => window.close()); await gone(); await wait(2500); const c1 = cpu(); await wait(5000); console.log("NOTE in the tray with the filters on:", running(), "processes,", (((cpu() - c1) / 5) * 100).toFixed(1), "% of one core"); check("sound: the filters go on in the tray", running() > 2, `${running()} processes`);
+    pressX(); await gone(); await wait(2500); const c1 = cpu(); await wait(5000); console.log("NOTE in the tray with the filters on:", running(), "processes,", (((cpu() - c1) / 5) * 100).toFixed(1), "% of one core"); check("sound: the filters go on in the tray", running() > 2, `${running()} processes`);
     start(); p = await page(); check("sound: and still run when the window is back", (await p.evaluate(() => window.hub.filters.get())).state?.state === "running");
     await p.evaluate(() => window.hub.filters.get().then((f) => window.hub.filters.set({ filters: { ...f.filters, on: false } }))); // Chromium keeps its sound and camera helpers from then on and starts them again when they are ended (measured).
     check("sound: switched off, their page is gone", !!(await until(() => running() <= n0 + 2, 15_000)), `${running()}, was ${n0} before`);
@@ -113,7 +115,7 @@ const saves = JSON.stringify(await p.evaluate(() => window.hub.profiles.save({ k
   await p.evaluate(() => window.hub.saveSettings({ look: { textSize: 120 } })); await wait(300); check("settings are kept while another program holds the file", JSON.parse(readFileSync(file, "utf8")).look.textSize === 120, `${n} times`); await pick(); await wait(400); }
 // Windows itself is asked to maximize the window (3) and to put it back (9).
 { const window_ = (does) => ps(`Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n); [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);'; $h = (Get-Process -Name 'Peripheral Hub' | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle; ${does}`);
-  window_("[W.U]::ShowWindow($h, 3)"); await wait(800); const now = window_("[W.U]::IsZoomed($h)"); await p.evaluate(() => window.close()); await gone(); start(); p = await page(); await wait(500);
+  window_("[W.U]::ShowWindow($h, 3)"); await wait(800); const now = window_("[W.U]::IsZoomed($h)"); pressX(); await gone(); start(); p = await page(); await wait(500);
   const then = window_("[W.U]::IsZoomed($h)"); check("the window stays maximized", now === "True" && then === "True", `${now}, opened again: ${then}`); window_("[W.U]::ShowWindow($h, 9)"); await wait(500); }
 
 // The installer runs over the open hub, the way the hub starts it for an update.
@@ -130,7 +132,7 @@ ps(`Get-Process -Name 'Peripheral Hub' -ErrorAction SilentlyContinue | Stop-Proc
 
 // Without the tray setting the X ends it.
 start(); p = await page(); await openSettings(); await p.waitForSelector('[data-edit="closeToTray"]'); await flip("closeToTray");
-await p.evaluate(() => window.close()); check("without the tray setting, closing ends the program", await until(() => running() === 0, 15_000), `${running()} processes`);
+pressX(); check("without the tray setting, closing ends the program", await until(() => running() === 0, 15_000), `${running()} processes`);
 check("no errors on the page", errors.length === 0, errors.join(" | "));
 
 execFileSync(join(dir, readdirSync(dir).find((f) => /^Uninstall/.test(f))), ["/S"], { timeout: 120_000 });

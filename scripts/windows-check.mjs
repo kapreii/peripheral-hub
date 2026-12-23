@@ -18,7 +18,7 @@ const start = (...args) => spawn(exe, [`--remote-debugging-port=${PORT}`, ...arg
 /** The hub's own page, not the hidden one the voice filters run in. */
 const isHub = (url) => url.startsWith("file:") && !url.includes("engine.html");
 let browser;
-const page = () => until(async () => { browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${PORT}`, defaultViewport: null }); const p = (await browser.pages()).find((x) => isHub(x.url())); if (p) await p.waitForSelector("h1", { timeout: 8000 }); return p; });
+const page = () => until(async () => { browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${PORT}`, defaultViewport: null }); const p = (await browser.pages()).find((x) => isHub(x.url())); if (p) await p.waitForSelector("h1", { timeout: 8000 }); else await browser.disconnect(); return p; });
 
 execFileSync(setup, ["/S"], { timeout: 180_000 });
 check("installs without questions into the user's own folder", await until(() => existsSync(exe)), dir);
@@ -55,7 +55,7 @@ await openSettings(); await p.waitForSelector('[data-edit="openAtLogin"]');
 const on = await flip("openAtLogin"), entry = startEntry();
 check("Start with Windows adds its entry", on && entry.includes("Peripheral Hub.exe") && entry.includes("--startup"), entry.replace(/\s+/g, " ").trim());
 await p.click('[data-action="update-check"]');
-check("Check for updates gets an answer from GitHub", await until(() => p.$eval("[data-updates]", (e) => /newest version|is out|installer isn't ready|questions an hour/.test(e.textContent)), 25_000), await p.$eval("[data-updates]", (e) => e.textContent.replace(/\s+/g, " ").slice(0, 160)));
+check("Check for updates gets an answer from GitHub", await until(() => p.$eval("[data-updates]", (e) => /newest version\.|Version [0-9.]+ is out|installer isn't ready|questions an hour/.test(e.textContent)), 25_000), await p.$eval("[data-updates]", (e) => e.textContent.replace(/\s+/g, " ").slice(0, 160)));
 check("closing to the tray can be switched on", await flip("closeToTray"));
 
 const gone = () => until(async () => { const l = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); return !l.some((t) => isHub(t.url)); }, 10_000);
@@ -102,18 +102,19 @@ ps(`Get-Process -Name 'Peripheral Hub' | Stop-Process -Force`); await wait(1500)
 check("settings survive the program being killed", (await look()) === chosen && chosen.startsWith("custom #"), `${chosen} -> ${await look()}`);
 const saves = JSON.stringify(await p.evaluate(() => window.hub.profiles.save({ kind: "x", name: "Main", blocks: {} }).then((l) => l.map((e) => e.name))));
 
-// The page dies: the hub brings it back by itself, with everything as it was.
-{ const c = await p.createCDPSession(); c.send("Page.crash").catch(() => {}); await wait(3000); p = await page();
-  check("a crashed page comes back by itself", !!p && (await until(async () => (await look()) === chosen, 10_000)), p ? await look() : "no page");
-  check("and the diagnostics say what happened", /window: /.test(await p.evaluate(() => window.hub.journal()).then((l) => JSON.stringify(l)))); }
+// The page's process dies. Nothing may look into the hub meanwhile: a debugger that connects wakes a dead page by itself.
+{ const own = () => ps(`@(Get-CimInstance Win32_Process -Filter "Name='Peripheral Hub.exe'" | Where-Object { $_.CommandLine -like '*--type=renderer*' } | ForEach-Object ProcessId) -join ','`);
+  await browser.disconnect(); const was = own(); ps(`Stop-Process -Id ${was} -Force`); await wait(6000); const now = own(); check("a crashed page comes back by itself", was !== "" && now !== "" && now !== was, `process ${was} -> ${now || "none"}`);
+  p = await page(); check("with everything as it was", await until(async () => (await look()) === chosen, 10_000), await look());
+  const lines = JSON.stringify(await p.evaluate(() => window.hub.journal())); check("and the diagnostics say what happened", /page stopped/.test(lines), lines.slice(0, 200)); }
 // Another program (a virus scanner, a backup) holds the settings file for a moment while the hub writes it.
 { const file = join(process.env.APPDATA, "peripheral-hub", "settings.json"), hold = spawn("powershell", ["-NoProfile", "-Command", `$f=[IO.File]::Open('${file}','Open','Read','Read'); Start-Sleep -Milliseconds 350; $f.Close()`], { stdio: "ignore" });
   const over = new Promise((r) => hold.on("exit", r)); let n = 0; while (hold.exitCode === null) { await p.evaluate((n) => window.hub.saveSettings({ look: { textSize: 100 + (n % 5) * 5 } }), n++).catch(() => {}); await wait(20); } await over;
   await p.evaluate(() => window.hub.saveSettings({ look: { textSize: 120 } })); await wait(300); check("settings are kept while another program holds the file", JSON.parse(readFileSync(file, "utf8")).look.textSize === 120, `${n} times`); await pick(); await wait(400); }
-check("the window stays maximized", await (async () => {
-  const at = async () => { const c = await p.createCDPSession(), { windowId, bounds } = await c.send("Browser.getWindowForTarget"); return { c, windowId, state: bounds.windowState }; };
-  const a = await at(); await a.c.send("Browser.setWindowBounds", { windowId: a.windowId, bounds: { windowState: "maximized" } }); await wait(800);
-  await p.evaluate(() => window.close()); await gone(); start(); p = await page(); await wait(500); const b = await at(); await b.c.send("Browser.setWindowBounds", { windowId: b.windowId, bounds: { windowState: "normal" } }); await wait(500); return b.state === "maximized"; })());
+// Windows itself is asked to maximize the window (3) and to put it back (9).
+{ const window_ = (does) => ps(`Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n); [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);'; $h = (Get-Process -Name 'Peripheral Hub' | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle; ${does}`);
+  window_("[W.U]::ShowWindow($h, 3)"); await wait(800); const now = window_("[W.U]::IsZoomed($h)"); await p.evaluate(() => window.close()); await gone(); start(); p = await page(); await wait(500);
+  const then = window_("[W.U]::IsZoomed($h)"); check("the window stays maximized", now === "True" && then === "True", `${now}, opened again: ${then}`); window_("[W.U]::ShowWindow($h, 9)"); await wait(500); }
 
 // The installer runs over the open hub, the way the hub starts it for an update.
 const before = ps(`(Get-Process -Name 'Peripheral Hub' | Sort-Object StartTime | Select-Object -First 1).Id`);

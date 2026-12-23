@@ -6,8 +6,10 @@ import { dirname, join } from "node:path";
 import { fits, keepsRunning, merge, startsHidden, STARTUP_ARG, type AppSettings } from "./app-settings.ts";
 import { allowHidDevice, isAppPage, pickHidDevice } from "./device-policy.ts";
 import { createPhotoService } from "./photo-service.ts";
+import { createJournal } from "./journal.ts";
 import { createProfileLibrary } from "./profile-library.ts";
 import { readSettings, writeSafely } from "./settings-file.ts";
+import { createRevival, once, readCapped } from "./steady.ts";
 import { createCameraList, windowsDevices } from "./windows-cameras.ts";
 import { createUnblock } from "./sound/unblock.ts";
 import { createSoundService } from "./sound/service.ts";
@@ -19,6 +21,14 @@ import type { Decks } from "./deck/host.ts";
 import { createDeckStore } from "./deck/store.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+/** What goes wrong in here, where nobody sees it. "Copy diagnostics" brings it along. */
+const journal = createJournal();
+const print = console.error.bind(console);
+function note(...what: unknown[]) { const text = what.map(String).join(" "); print(text); journal.add(text); }
+console.error = note; // the parts that talk to Windows say it that way
+process.on("uncaughtExceptionMonitor", (e) => note(`unexpected: ${e.stack ?? e.message}`));
+process.on("unhandledRejection", (e) => note(`unexpected: ${(e as Error)?.stack ?? e}`));
 
 const APP_PAGE = pathToFileURL(join(here, "..", "dist", "index.html")).href, ENGINE_PAGE = pathToFileURL(join(here, "..", "dist", "engine.html")).href;
 /** Windows groups the taskbar button, the tray icon and the start entry under this name. */
@@ -34,8 +44,7 @@ const firmware = createFirmwareService(async (url) => {
 async function fetchPublic(url: string) {
   const res = await net.fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(15_000), headers: { "user-agent": `peripheral-hub/${app.getVersion()} (device photo)` } });
   if (!res.ok) throw new Error(`${res.status}`);
-  if (Number(res.headers.get("content-length") ?? 0) > 20_000_000) throw new Error("too large");
-  return { url: res.url || url, bytes: new Uint8Array(await res.arrayBuffer()) };
+  return { url: res.url || url, bytes: await readCapped(res, 20_000_000) };
 }
 
 /** Looks for a newer version on GitHub, and installs it. Both only after a click in Settings. */
@@ -46,8 +55,8 @@ const updater = () => createUpdater({
     const res = await net.fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(15_000), headers: { ...agent(), accept: "application/vnd.github+json" } });
     return { status: res.status, body: await res.json().catch(() => null) };
   },
-  download: async (url, onBytes) => {
-    const res = await net.fetch(url, { credentials: "omit", cache: "no-store", headers: agent() });
+  download: async (url, onBytes, signal) => {
+    const res = await net.fetch(url, { credentials: "omit", cache: "no-store", headers: agent(), signal });
     if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}). Try again later.`);
     for (const reader = res.body.getReader(); ;) { const { done, value } = await reader.read(); if (done) return; await onBytes(value); }
   },
@@ -74,7 +83,7 @@ async function rawDevices() {
       product: d.product ?? "", manufacturer: d.manufacturer ?? "", interface: d.interface,
     }));
   } catch (e) {
-    console.error("device list:", (e as Error).message);
+    note("device list:", (e as Error).message);
     return [];
   }
 }
@@ -85,7 +94,7 @@ const settingsFile = () => join(app.getPath("userData"), "settings.json");
 let settings: AppSettings;
 function save(change: unknown) {
   settings = merge(settings, change);
-  try { writeSafely(settingsFile(), JSON.stringify(settings, null, 1)); } catch (e) { console.error("settings:", (e as Error).message); }
+  try { writeSafely(settingsFile(), JSON.stringify(settings, null, 1)); } catch (e) { note("settings:", (e as Error).message); }
 }
 const login = { path: process.execPath, args: [STARTUP_ARG] };
 /** What the settings screen shows. Windows is asked every time, since the switch also exists in Task Manager. */
@@ -131,6 +140,7 @@ const finishSaving = (w: BrowserWindow) => new Promise<void>((done) => {
 
 // ---- the voice filters and the soundboard: a page without a window, there only while one of them needs it
 
+const revive = createRevival();
 let engine: BrowserWindow | null = null, engineReady = false, engineState: EngineState | null = null;
 const filtersView = () => ({ ...settings.sound, state: engineState });
 function runFilters() {
@@ -141,7 +151,7 @@ function runFilters() {
   const e = engine = new BrowserWindow({ show: false, width: 200, height: 200, skipTaskbar: true, webPreferences: { preload: join(here, "engine-preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false, autoplayPolicy: "no-user-gesture-required" } });
   e.webContents.on("will-navigate", (event) => event.preventDefault());
   e.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  e.webContents.on("render-process-gone", () => { if (engine === e) { engine = null; engineReady = false; board.lost(); e.destroy(); setTimeout(runFilters, 2000); } });
+  e.webContents.on("render-process-gone", () => { if (engine === e) { engine = null; engineReady = false; board.lost(); e.destroy(); note("the voice filters' page stopped"); setTimeout(runFilters, Math.max(500, revive())); } });
   e.loadURL(ENGINE_PAGE);
   tellFilters();
 }
@@ -167,14 +177,24 @@ function createWindow() {
     },
   });
 
+  if (settings.maximized) w.maximize();
+  let closing = false;
+
+  // The page crashed: it is opened again instead of leaving an empty window. What it was saving is read again from the devices.
+  const again = createRevival();
+  w.webContents.on("render-process-gone", (_e, { reason }) => {
+    if (closing || reason === "clean-exit") return;
+    note(`the window's page stopped (${reason})`);
+    setTimeout(() => { if (!w.isDestroyed() && !closing) w.loadURL(APP_PAGE); }, again());
+  });
+
   // Closing first hides the window, then lets a running save finish, then really ends the page. In the tray the
   // hub therefore keeps no page in memory; opening it again starts a fresh one.
-  let closing = false;
   w.on("close", (event) => {
     event.preventDefault();
     if (closing) return;
     closing = true;
-    if (!w.isMinimized()) save({ bounds: w.getNormalBounds() });
+    if (!w.isMinimized()) save({ bounds: w.getNormalBounds(), maximized: w.isMaximized() });
     w.hide();
     void finishSaving(w).then(() => w.destroy());
   });
@@ -261,7 +281,8 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("profiles:save", (_e, profile, over) => library.save(profile, over));
     ipcMain.handle("profiles:remove", (_e, id) => library.remove(id));
     ipcMain.handle("settings:get", () => settingsView());
-    const cameras = createCameraList(() => (process.platform === "win32" ? windowsDevices() : Promise.reject(new Error("only on Windows"))), (t) => console.error(t));
+    ipcMain.handle("journal", () => journal.lines());
+    const cameras = createCameraList(() => (process.platform === "win32" ? windowsDevices() : Promise.reject(new Error("only on Windows"))), (t) => note(t));
     ipcMain.handle("cameras:list", () => cameras());
     ipcMain.handle("cameras:get", () => settings.cameras);
     ipcMain.handle("cameras:set", (_e, name, values) => save({ camera: { name, values } }));
@@ -291,15 +312,15 @@ if (!app.requestSingleInstanceLock()) {
 
     // Stream Decks. Everything about them is loaded when one is there, or was switched on before.
     const store = createDeckStore(join(app.getPath("userData"), "decks.json"), { seal: (t) => safeStorage.encryptString(t).toString("base64"), open: (t) => safeStorage.decryptString(Buffer.from(t, "base64")) });
-    let decks: Decks | null = null;
+    let decks: Decks | null = null; // once they are there; asking goes through allDecks
     const tellDecks = () => { if (decks && win && !win.isDestroyed()) win.webContents.send("decks:changed", decks.now()); };
-    const allDecks = async () => decks ??= (await import("./deck/host.ts")).createDecks({
-      store, sound, changed: tellDecks, log: (t) => console.error(t), play: board.play,
+    const allDecks = once(async () => decks = (await import("./deck/host.ts")).createDecks({
+      store, sound, changed: tellDecks, log: (t) => note(t), play: board.play,
       pixels: (art, width, height) => { const i = nativeImage.createFromDataURL(art); return i.isEmpty() ? null : i.resize({ width, height, quality: "best" }).toBitmap(); },
       toJpeg: (b, width, height) => { const bgra = Buffer.from(b); for (let i = 0; i < bgra.length; i += 4) { const r = bgra[i]; bgra[i] = bgra[i + 2]; bgra[i + 2] = r; } return nativeImage.createFromBitmap(bgra, { width, height }).toJPEG(94); },
       openPath: (p) => shell.openPath(p), openAddress: (u) => shell.openExternal(u),
       filtersOn: () => settings.sound.filters.on, toggleFilters: () => { const s = settings.sound; if (!s.mic || !s.out) return "Choose a microphone and a cable for the voice filters first."; save({ sound: { ...s, filters: { ...s.filters, on: !s.filters.on } } }); runFilters(); return null; },
-    });
+    }));
     ipcMain.handle("decks:list", async () => (await allDecks()).view());
     ipcMain.handle("decks:set", async (_e, id, deck) => (await allDecks()).set(String(id), deck));
     ipcMain.handle("decks:show", async (_e, id, page) => (await allDecks()).show(String(id), Number(page)));

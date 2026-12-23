@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULTS, fits, merge, parse, keepsRunning, startsHidden, STARTUP_ARG } from "../electron/app-settings.ts";
@@ -92,3 +92,16 @@ describe("cameras' settings kept in the hub", () => {
     expect(({} as Record<string, unknown>).zoom).toBeUndefined(); expect(Object.keys(merge(DEFAULTS, { camera: { name: "__proto__", values: { zoom: 1 } } }).cameras)).toEqual([]);
   });
 });
+
+describe("a settings file that another program holds for a moment, as virus scanners do", () => {
+  const busy = (times: number, code = "EPERM") => { let left = times; return (from: string, to: string) => { if (left-- > 0) throw Object.assign(new Error(code), { code }); renameSync(from, to); }; };
+  test.each(["EPERM", "EBUSY", "EACCES"])("%s: it is tried again, and the change is saved", (code) => {
+    const file = join(mkdtempSync(join(tmpdir(), "hub-held-")), "settings.json"); writeSafely(file, '{"a":1}');
+    writeSafely(file, '{"a":2}', busy(4, code)); expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ a: 2 });
+  });
+  test("held for good: said, and what was there before is still readable", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "hub-held-")), "settings.json"); writeSafely(file, JSON.stringify({ closeToTray: true }));
+    expect(() => writeSafely(file, JSON.stringify({ closeToTray: false }), busy(999))).toThrow(); expect(readSettings(file).closeToTray).toBe(true);
+  });
+});
+test("a window that filled the screen does so again", () => { expect(DEFAULTS.maximized).toBe(false); expect(merge(DEFAULTS, { maximized: true }).maximized).toBe(true); expect(merge(DEFAULTS, { maximized: "yes" }).maximized).toBe(false); });

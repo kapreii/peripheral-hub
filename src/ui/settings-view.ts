@@ -1,7 +1,7 @@
 // The settings screen behind the cog: themes, starting and closing, device photos.
 import type { AppSettings } from "../../electron/app-settings.ts";
 import type { UpdateView } from "../../electron/updater.ts";
-import { esc, slider } from "./parts.ts";
+import { diagnostics, esc, slider } from "./parts.ts";
 import { deskPicker, glowPicker, photoSection, themePicker, type LookRow } from "./desk.ts";
 import { TEXT_MAX, TEXT_MIN, TEXT_STEP, type Look } from "./look.ts";
 
@@ -37,5 +37,7 @@ ${line("openAtLogin", app.openAtLogin, "Start with Windows", "Opens the hub when
 ${line("startHidden", app.startHidden, "Start in the tray", "No window when Windows starts it, just the icon next to the clock.", !app.openAtLogin)}
 ${line("closeToTray", app.closeToTray, "Keep running in the tray when I close it", "The X puts the hub away next to the clock, where it does nothing but wait. Right-click the icon there to quit.")}</section>` : ""}
 ${photoSection(look.photos, rows)}
-${app ? updates(version, update) : `<p class="small">Peripheral Hub ${version}</p>`}</div>`;
+${app ? updates(version, update) : `<p class="small">Peripheral Hub ${version}</p>`}
+<section data-help><h2>Something not working?</h2><p>For any device: copy the diagnostics right after it went wrong, and send them along.</p>${diagnostics(true)}
+<p class="hint"><a href="https://github.com/kapreii/peripheral-hub/issues/new" target="_blank" rel="noreferrer">Report it on GitHub</a>. Everyone can read what you write there.</p></section></div>`;
 }

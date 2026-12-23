@@ -3,7 +3,7 @@ import { WOOTING_60HE_LAYOUT, type KeyCap } from "../drivers/wooting/layout.ts";
 import { KEY_CATEGORY_LABEL, WOOTING_KEYS, WOOTING_NO_KEY, type KeyCategory } from "../drivers/wooting/keycodes.ts";
 import { MAX_PROFILES, PROFILE_NAME_MAX, TACHYON_BRIGHTNESS, type GlobalSettings, type RunningNow } from "../drivers/wooting/ops.ts";
 import { QUICK_SELECTIONS, rgb565ToHex } from "./keyboard-actions.ts";
-import { esc, select, slider as sliderOf, toggle } from "./parts.ts";
+import { diagnostics, esc, select, slider as sliderOf, toggle } from "./parts.ts";
 
 export type KbTab = "actuation" | "rapid" | "remap" | "advanced" | "rgb" | "profiles" | "gamepad";
 export type AkcKind = "rappySnappy" | "socd" | "dks" | "modTap" | "toggleKey";
@@ -447,10 +447,6 @@ const GAMEPAD = `<h2>Gamepad</h2><p class="warn">Gamepad settings are not availa
 
 export const DEFAULT_KEYBOARD_UI: KeyboardUi = { tab: "actuation", selection: [], layer: 0, picked: null, akcKind: null };
 
-const DIAGNOSTICS = `<details class="diag"><summary>Diagnostics</summary>
-<p class="hint">If something doesn't save, copy this and send it along: it lists what the hub sent to your keyboard and mouse and what came back. It never includes what you type or your keyboard's serial number.</p>
-<button data-action="copy-diag">Copy diagnostics</button><textarea readonly rows="10" aria-label="Diagnostics log"></textarea></details>`;
-
 function notRunning(r: RunningNow): string {
   const what = r.tachyon === null ? "other actuation or Rapid Trigger settings" : `Tachyon mode ${r.tachyon ? "on" : "off"}`;
   return `<div class="ask" role="status"><b>Your keyboard isn't using everything saved in this profile.</b>
@@ -467,5 +463,5 @@ export function renderKeyboardSection(data: KeyboardData, ui: KeyboardUi): strin
   }[ui.tab]();
   const live = ui.tab === "actuation" || ui.tab === "rapid" ? livePanel(data, ui) : "";
   return `<div class="kb-layout" data-hue="${ui.tab}"><nav class="kb-tabs" role="tablist">${tabs}</nav>
-<div class="kb-main">${data.running ? notRunning(data.running) : ""}${keyboard(data, ui)}<div class="under${live ? " with-live" : ""}${ui.enter ? " enter" : ""}"><section class="panel">${panel}</section>${live}</div>${DIAGNOSTICS}</div></div>`;
+<div class="kb-main">${data.running ? notRunning(data.running) : ""}${keyboard(data, ui)}<div class="under${live ? " with-live" : ""}${ui.enter ? " enter" : ""}"><section class="panel">${panel}</section>${live}</div>${diagnostics()}</div></div>`;
 }

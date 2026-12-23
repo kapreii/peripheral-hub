@@ -16,13 +16,15 @@ export interface AppSettings {
   ground: string;
   /** Where the window was. */
   bounds: Bounds | null;
+  /** It filled the screen. */
+  maximized: boolean;
   /** Everything chosen about how the hub looks. The page checks each choice (src/ui/look.ts); null until it saved some. */
   look: Record<string, unknown> | null;
   sound: SoundSettings;
   /** Settings of webcams, by the camera's name: many cameras forget them without power. */
   cameras: Record<string, Record<string, number | string>>;
 }
-export const DEFAULTS: AppSettings = { closeToTray: false, startHidden: false, ground: "#18191b", bounds: null, look: null, sound: { filters: OFF, mic: null, out: null }, cameras: {} };
+export const DEFAULTS: AppSettings = { closeToTray: false, startHidden: false, ground: "#18191b", bounds: null, maximized: false, look: null, sound: { filters: OFF, mic: null, out: null }, cameras: {} };
 /** The page can't fill the disk with it. */
 const LOOK_MAX = 16_000, CAMERAS_MAX = 40;
 /** Windows passes this along when it starts the hub, so a start by hand always opens the window. */
@@ -47,6 +49,7 @@ export function merge(now: AppSettings, change: unknown): AppSettings {
   if (!isObject(change)) return next;
   if (typeof change.closeToTray === "boolean") next.closeToTray = change.closeToTray;
   if (typeof change.startHidden === "boolean") next.startHidden = change.startHidden;
+  if (typeof change.maximized === "boolean") next.maximized = change.maximized;
   if (typeof change.ground === "string" && /^#[0-9a-f]{6}$/.test(change.ground)) next.ground = change.ground;
   if (isBounds(change.bounds)) { const { x, y, width, height } = change.bounds; next.bounds = { x, y, width, height }; }
   if (isObject(change.look) && JSON.stringify(change.look).length <= LOOK_MAX) next.look = JSON.parse(JSON.stringify(change.look));

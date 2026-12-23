@@ -96,6 +96,8 @@ declare global {
       checkUpdate?(): Promise<UpdateView>;
       /** Answers with what went wrong, or null when the installer runs and the hub is about to close. */
       installUpdate?(): Promise<string | null>;
+      /** What the program itself noted when something went wrong in it. */
+      journal?(): Promise<string[]>;
       onUpdateProgress?(run: (percent: number) => void): void;
       /** The window is about to go away: `run` finishes what is still being saved. */
       onFinish?(run: () => Promise<void>): void;
@@ -184,6 +186,16 @@ function draw() {
   if (drawnView === "pad" && !sameView) pads.close();
   if (drawnView === "deck" && !sameView) decks.close();
   drawnView = model.view;
+}
+
+/** Counts the choices of a page. A device that is slow to open must not bring its page back when the user has gone elsewhere. */
+let visit = 0;
+/** Shows a device's page at once; what takes longer fills in there. `ready` resolves when there is something to show. */
+async function goTo(view: HubModel["view"], ready: Promise<unknown>) {
+  const mine = ++visit;
+  await ready;
+  if (mine !== visit) return;
+  model.view = view; draw();
 }
 
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
@@ -617,7 +629,7 @@ async function keyboardWrite(key: string, label: string, run: (ops: WootingOps, 
     if (keyboardQueue.waiting > 0) return; // the last one in the queue reads back and reports
     pendingKeyboard.clear();
     await reloadKeyboard().catch((e) => diag.add("error", `re-read: ${(e as Error).message}`));
-    if (lastProblem) problem(`${lastProblem} (Diagnostics at the bottom of the page can be copied.)`);
+    if (lastProblem) problem(`${lastProblem} (Settings has a "Copy diagnostics" button.)`);
     else if (load && model.keyboard?.data?.running) problem("Saved, but the keyboard still runs its old settings. Unplug it, plug it in again and check.");
     else say("Saved to the keyboard.");
     lastProblem = null;
@@ -719,6 +731,7 @@ root.addEventListener("click", async (e) => {
   kbUi.confirmSave = null; kbUi.confirmLoad = null; kbUi.confirmForget = null;
   const d = target.dataset;
   if (target.classList.contains("nav")) closeDrawer();
+  if (action && (action === "home" || action === "settings" || action.startsWith("open-"))) visit++;
   switch (action) {
     case "rescan": await refresh(); break;
     case "theme":
@@ -755,10 +768,10 @@ root.addEventListener("click", async (e) => {
     case "open-keyboard": model.view = "keyboard"; draw(); break;
     case "open-mouse": model.view = "mouse"; mouseUi.tracking = false; mouseUi.diy = undefined; painter.resetTester(); draw(); break;
     case "home": model.view = "home"; mouseUi.capturing = null; draw(); if (otherClient) void otherQueue.add("close", closeOther); break;
-    case "open-sound": await sounds.open(d.id!); model.view = "sound"; draw(); break;
-    case "open-deck": await decks.open(d.id!); model.view = "deck"; draw(); break;
-    case "open-camera": await cams.open(d.id!); model.view = "camera"; draw(); break;
-    case "open-pad": await pads.open(d.id!); model.view = "pad"; draw(); break;
+    case "open-sound": await goTo("sound", sounds.open(d.id!)); break;
+    case "open-deck": await goTo("deck", decks.open(d.id!)); break;
+    case "open-camera": await goTo("camera", cams.open(d.id!)); break;
+    case "open-pad": { const read = pads.open(d.id!); await goTo("pad", Promise.resolve()); await read; break; }
     case "open-other": {
       const device = model.others?.find((o) => o.id === d.id);
       if (device) await openOther(device);
@@ -902,7 +915,7 @@ root.addEventListener("click", async (e) => {
       break;
     }
     case "copy-diag": {
-      const text = diagnosticsText();
+      const text = await diagnosticsText();
       const area = root.querySelector<HTMLTextAreaElement>("details.diag textarea");
       if (area) { area.value = text; area.select(); }
       try { await navigator.clipboard.writeText(text); note("Diagnostics copied.", 4000); }
@@ -966,7 +979,7 @@ root.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
   // Colors are shown at once, and kept when the color box closes.
   if (el.dataset.edit && el.dataset.edit in COLOR_BOXES) return applyLook({ ...remembered, ...COLOR_BOXES[el.dataset.edit](el.value) });
-  if (el.type === "number" || el.type === "text") el.dataset.typing = "1";
+  if (/^(number|text|password|textarea)$/.test(el.type)) el.dataset.typing = "1";
   if (el.dataset.pair) syncPair(root, el);
   cams.preview(el);
   if (el.dataset.newProfile !== undefined) kbUi.newName = el.value;
@@ -1063,8 +1076,8 @@ root.addEventListener("change", async (e) => {
   await mouseWrite([edit, data.stage ?? data.button ?? ""].join(" "), () => editFromControl(data, raw, checked, model.mouse?.state ?? null));
 });
 
-function diagnosticsText() {
-  const kb = model.keyboard;
+async function diagnosticsText() {
+  const kb = model.keyboard, noted = await window.hub?.journal?.().catch(() => []) ?? [];
   return diag.toText([
     `Peripheral Hub ${pkg.version}`,
     `Keyboard: ${kb?.name ?? "none"}, firmware ${kb?.status?.firmwareVersion ?? "?"}, active profile slot ${kb?.data?.activeProfile ?? "?"} (0-based)`,
@@ -1072,13 +1085,15 @@ function diagnosticsText() {
     `Sound: ${sounds.gear.map((g) => `${g.brand} ${g.name} (${g.mics.length} in, ${g.outs.length} out${g.usb ? `, ${g.usb.vendorId.toString(16).padStart(4, "0")}:${g.usb.productId.toString(16).padStart(4, "0")}` : ""})`).join(", ") || "none"}`,
     `Decks: ${decks.decks.map((d) => `${d.name} (${d.state})`).join(", ") || "none"}`,
     `Cameras: ${cams.cameras.map((c) => c.name).join(", ") || "none"}`, `Controllers: ${pads.controllers.map((c) => `${c.brand} ${c.name} (${c.id})`).join(", ") || "none"}`,
+    ...(sounds.headsetTrace ? [`Headset, last said: ${sounds.headsetTrace}`] : []),
+    ...(noted.length ? ["", "Noted by the program:", ...noted] : []),
   ]);
 }
 root.addEventListener("toggle", (e) => {
   const details = e.target as HTMLElement;
   if (details.matches?.("details.diag") && (details as HTMLDetailsElement).open) {
     const area = details.querySelector("textarea");
-    if (area) area.value = diagnosticsText();
+    if (area) void diagnosticsText().then((t) => { area.value = t; });
   }
 }, true);
 
@@ -1134,6 +1149,10 @@ function endPress() {
     draw();
   } else if (drawWaiting) setTimeout(draw); // after this press's own click or change event
 }
+// What nobody caught would otherwise be lost: it goes into the diagnostics.
+window.addEventListener("error", (e) => diag.add("error", `unexpected: ${e.error?.stack ?? e.message}`.slice(0, 600)));
+window.addEventListener("unhandledrejection", (e) => diag.add("error", `unexpected: ${(e.reason as Error)?.stack ?? e.reason}`.slice(0, 600)));
+
 // ---- live keys and mouse
 
 let lastInput: "pointer" | "key" = "key";

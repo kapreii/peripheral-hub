@@ -74,3 +74,12 @@ ${tracking ? `<div><dt>Reports now</dt><dd><b data-rate>–</b> <span>per second
 <div><dt>Highest so far</dt><dd><b data-rate-max>–</b> <span>per second</span></dd></div>` : ""}</dl>
 <button class="track" data-action="track" aria-pressed="${tracking}">${tracking ? "Stop tracking" : "Track reports"}</button>
 <p class="hint">${tracking ? "Move the mouse quickly in circles. Windows and the window itself can lower this number, so a reading under the set rate is normal." : "A gap under about 40 ms between two clicks you made as one means the switch is bouncing: raise the click debounce."}</p></div>`;
+
+const COPY = `<button data-action="copy-diag">Copy diagnostics</button>`, LOG = `<textarea readonly rows="10" aria-label="Diagnostics log"></textarea>`;
+const INSIDE = "It lists your devices, what the hub sent to them and what came back. It never includes what you type or your keyboard's serial number.";
+/** What to send along when something doesn't work: folded away on a device's page, in plain sight in Settings. */
+export const diagnostics = (inSettings = false) => inSettings
+  ? `<div class="chips">${COPY}</div><p class="hint">${INSIDE}</p><details class="diag"><summary>See what is copied</summary>${LOG}</details>`
+  : `<details class="diag"><summary>Diagnostics</summary>
+<p class="hint">If something doesn't work, copy this and send it along. ${INSIDE}</p>
+${COPY}${LOG}</details>`;

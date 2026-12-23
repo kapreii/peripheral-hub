@@ -89,7 +89,7 @@ export function createSoundScreen({ sound, filters, root, draw, say, problem, is
     const saved = await filters?.get().catch(() => null) ?? { filters: OFF, mic: null, out: null, state: null };
     view = { gear: g, formats: {}, headset: dongle && headsetGear()?.id === g.id ? { state: "reading" } : null, listening: null, filters: saved, cables: cables(), test: { ...IDLE } };
     draw(); if (view.headset) void readHeadset();
-    for (const d of [...g.mics, ...g.outs]) { const list = await sound?.formats(d.id, d.format?.channels ?? 2).catch(() => []) ?? []; if (view?.gear.id === id && list.length) { view.formats[d.id] = list; if (isOpen()) draw(); } }
+    void (async () => { for (const d of [...g.mics, ...g.outs]) { const list = await sound?.formats(d.id, d.format?.channels ?? 2).catch(() => []) ?? []; if (view?.gear.id === id && list.length) { view.formats[d.id] = list; if (isOpen()) draw(); } } })();
   }
   async function quiet() { turn++; const [r, p] = [rig, player]; rig = null; player = null; if (view) { view.listening = null; view.test = { ...IDLE }; } await Promise.all([r?.stop(), p?.stop()]); }
   function close() { void quiet(); raw = null; view = null; }
@@ -107,7 +107,7 @@ export function createSoundScreen({ sound, filters, root, draw, say, problem, is
   }
 
   // ---- filters
-  const saveFilters = async (c: Partial<SoundSettings>) => { if (!view) return; if (filters) { const state = view.filters.state; view.filters = await filters.set(c); view.filters.state ??= state && view.filters.filters.on ? state : null; } else Object.assign(view.filters, c); if (player && raw) void rehear(); };
+  const saveFilters = async (c: Partial<SoundSettings>) => { const v = view; if (!v) return; if (filters) { const state = v.filters.state, now = await filters.set(c); now.state ??= state && now.filters.on ? state : null; v.filters = now; } else Object.assign(v.filters, c); if (player && raw) void rehear(); };
   async function rehear() {
     const v = view, r = raw; if (!v || !r) return; const mine = ++turn, m = await rigs(), done = await m.filtered(r, v.filters.filters); if (mine !== turn || !player) return;
     const old = player, next = await m.Player.start(r, done, null, v.test.withFilters); player = next; await old.stop();
@@ -129,7 +129,7 @@ export function createSoundScreen({ sound, filters, root, draw, say, problem, is
 
   return {
     get gear() { return gear.filter((g) => g.kind !== "virtual"); }, get view() { return view; }, headset: (id: string) => headsetNow.get(id) ?? null,
-    refresh, open, close, readBattery,
+    refresh, open, close, readBattery, get headsetTrace() { return client?.trace() ?? ""; },
     /** Windows' own settings may have changed meanwhile. */ async follow() { if (sound && use(await sound.list().catch(() => []))) draw(); },
     async click(action: string, d: DOMStringMap): Promise<boolean> {
       const id = d.id ?? "", v = view;

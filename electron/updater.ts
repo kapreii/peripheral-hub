@@ -1,6 +1,7 @@
 // Updates from the hub's own GitHub releases. It only looks when you press the button, only takes the installer from
 // this repository, and only starts it when its SHA-256 is the one GitHub lists for it.
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -42,10 +43,13 @@ export interface UpdaterParts {
   /** Where the installer is kept until it runs. */
   dir: string;
   getJson(url: string): Promise<{ status: number; body: unknown }>;
-  download(url: string, onBytes: (part: Uint8Array) => void | Promise<void>): Promise<void>;
+  /** `signal`: nobody waits for it any more. */
+  download(url: string, onBytes: (part: Uint8Array) => void | Promise<void>, signal?: AbortSignal): Promise<void>;
+  /** A download that brings nothing for this long has broken off. */
+  stallMs?: number;
   start(path: string): Promise<void>;
 }
-export function createUpdater({ current, dir, getJson, download, start }: UpdaterParts) {
+export function createUpdater({ current, dir, getJson, download, start, stallMs = 45_000 }: UpdaterParts) {
   let found: (Release & { installer: Installer }) | null = null, busy = false;
   return {
     async check(): Promise<UpdateView> {
@@ -53,6 +57,7 @@ export function createUpdater({ current, dir, getJson, download, start }: Update
       let answer: { status: number; body: unknown };
       try { answer = await getJson(LATEST); } catch { return { state: "error", error: "Could not reach GitHub. Check your internet connection and try again." }; }
       if (answer.status === 404) return { state: "current" }; // nothing released yet
+      if (answer.status === 403 || answer.status === 429) return { state: "error", error: "GitHub answers only so many questions an hour from one internet connection. Try again in an hour." };
       if (answer.status !== 200) return { state: "error", error: `GitHub did not answer the question (${answer.status}). Try again later.` };
       const r = readRelease(answer.body);
       if (!r || !isNewer(r.version, current)) return { state: "current" };
@@ -72,18 +77,22 @@ export function createUpdater({ current, dir, getJson, download, start }: Update
       const { version, installer } = found, path = join(dir, `Peripheral-Hub-Setup-${version}.exe`);
       try {
         await mkdir(dir, { recursive: true });
-        const hash = createHash("sha256"), out = await open(path, "w");
-        let got = 0, shown = -1;
+        const out = await open(path, "w"), quit = new AbortController();
+        let got = 0, shown = -1, written: Promise<unknown> = Promise.resolve(), watch: ReturnType<typeof setTimeout> | undefined, giveUp = (_: Error) => {};
+        const stalled = new Promise<never>((_, no) => { giveUp = no; }), alive = () => { clearTimeout(watch); watch = setTimeout(() => giveUp(new Error("The download stopped arriving. Check your internet connection and try again.")), stallMs); };
         try {
-          await download(installer.url, async (bytes) => {
-            got += bytes.length;
+          alive();
+          await Promise.race([stalled, download(installer.url, async (bytes) => {
+            got += bytes.length; alive();
             if (got > installer.size) throw new Error("too long");
-            hash.update(bytes);
-            await out.write(bytes);
+            await (written = written.then(() => out.write(bytes))); // one piece after the other
             const percent = Math.floor((got / installer.size) * 100);
             if (percent !== shown) progress(shown = percent);
-          });
-        } catch (e) { if (got <= installer.size) throw e; } finally { await out.close(); }
+          }, quit.signal)]);
+          await written;
+        } catch (e) { quit.abort(); if (got <= installer.size) throw e; } finally { clearTimeout(watch); await written.catch(() => {}); await out.close(); }
+        // Checked as it lies on the disk, since that is what will be started.
+        const hash = createHash("sha256"); for await (const part of createReadStream(path)) hash.update(part as Buffer);
         if (got !== installer.size || hash.digest("hex") !== installer.sha256) throw new Error("The download arrived damaged, so it was not started. Try again.");
         await start(path);
       } catch (e) { busy = false; await rm(path, { force: true }); throw e; }

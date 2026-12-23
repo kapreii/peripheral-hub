@@ -48,3 +48,10 @@ describe("carrying an action out", () => {
   });
   test("what goes wrong is said in words", async () => { const { act } = setup(); expect(await act({ do: "open", target: "C:\\gone.exe" })).toMatch(/gone\.exe/); expect(await act({ do: "keys", keys: "F12" })).toMatch(/administrator/); });
 });
+
+test("OBS: a new password counts at once, also while the hub is still trying the old one", async () => {
+  let password = "old", made = 0; const sockets: { closed: boolean }[] = [];
+  const o = createObs({ config: () => ({ port: 4455, password }), changed: () => {}, timeout: 400, socket: () => {
+    if (++made > 1) return new FakeObs("new"); const deaf = { closed: false, send() {}, close() { deaf.closed = true; }, onopen: null, onmessage: null, onclose: null, onerror: null } as SocketLike & { closed: boolean }; sockets.push(deaf); return deaf; } });
+  const first = o.connect(); password = "new"; o.close(); await o.connect(); expect(o.state).toMatchObject({ connected: true, error: null }); await first; expect(o.state.connected).toBe(true); expect(sockets[0].closed).toBe(true);
+});

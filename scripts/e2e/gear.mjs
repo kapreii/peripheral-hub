@@ -43,6 +43,13 @@ await $(() => { __gamepads.push(__padOf("DualSense Wireless Controller (STANDARD
 await $(() => { const r = Array(63).fill(0); r[52] = 0x17; __sense.say(r); }); await wait(100); check("DualSense: battery", /75%, charging/.test(await text("[data-pad-battery]") ?? ""), await text("[data-pad-battery]") ?? "");
 await set('[data-edit="pad-light"]', "#ff2200"); await wait(150); const sent = await $(() => __sense.sent.at(-1)); check("DualSense: light", sent?.[0] === 2 && sent[1].slice(44, 47).join() === "255,34,0", JSON.stringify(sent?.[1].slice(44, 47)));
 await set('[data-edit="pad-feel"]', "stiff"); await wait(150); check("DualSense: stiff triggers", (await $(() => __sense.sent.at(-1)[1][10])) === 1); await press('[data-action="home"]'); await wait(300); check("leaving makes the triggers loose and lets go of it", (await $(() => __sense.sent.at(-1)[1][10])) === 5 && !(await $(() => __sense.device.opened)));
+// ---- devices that take their time
+{ const h1 = () => text("h1"), at = async (sel) => { const t0 = Date.now(); await press(sel); await pg.waitForFunction((s) => document.querySelector("h1").textContent !== s, { timeout: 4000 }, "Your setup").catch(() => {}); return Date.now() - t0; }; await press('.nav[data-action="home"]'); await wait(200); await $(() => { window.__slow = 1500; });
+  for (const [what, sel] of [["a microphone", '.nav[data-action="open-sound"]'], ["a controller", '.nav[data-action="open-pad"][data-id="054c:0ce6"]']]) {
+    const ms = await at(sel); check(`${what} that answers slowly opens at once`, ms < 500, `${ms} ms`); await press('.nav[data-action="home"]'); await wait(200);
+    await press(sel); await press('.nav[data-action="home"]'); await wait(3400); check(`${what}: going home meanwhile stays home`, (await h1()) === "Your setup", await h1());
+  }
+  await $(() => { window.__slow = 0; }); }
 check("no errors on the page", errors.length === 0, errors.slice(0, 3).join(" | "));
 if (process.argv[2]) { await press('.other[data-action="open-pad"][data-id="045e:0b13"]'); await wait(300); await pg.screenshot({ path: `${process.argv[2]}/pad.png`, fullPage: true }); await press('.nav[data-action="open-camera"]'); await wait(200); await press('[data-action="cam-start"]'); await wait(1500); await pg.screenshot({ path: `${process.argv[2]}/camera.png`, fullPage: true }); await press('[data-action="home"]'); await wait(500); await pg.screenshot({ path: `${process.argv[2]}/home.png`, fullPage: true }); }
 await b.close(); process.exit(failed ? 1 : 0);

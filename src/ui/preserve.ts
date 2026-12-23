@@ -4,6 +4,7 @@ import { syncPair } from "./sync.ts";
 
 type Field = HTMLInputElement | HTMLSelectElement;
 const isCheck = (el: Field): el is HTMLInputElement => el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
+const isText = (el: HTMLElement | null): el is HTMLInputElement | HTMLTextAreaElement => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && /^(number|text|password)$/.test(el.type));
 const SCROLLERS = ".palette";
 
 /** Identifies a control across redraws by its type and data attributes. */
@@ -18,6 +19,8 @@ const find = (root: HTMLElement, sig: string) =>
 export interface Snapshot {
   focus: string | null;
   typed: string | null;
+  /** Where the cursor was in it; number boxes don't tell. */
+  cursor: [number, number] | null;
   /** The focused box had its whole text selected, ready to be typed over. */
   selected: boolean;
   scroll: number[];
@@ -28,10 +31,11 @@ export interface Snapshot {
 export function capture(root: HTMLElement): Snapshot {
   const active = document.activeElement as HTMLElement | null;
   const focused = active && active !== root && root.contains(active) ? active : null;
-  const form = root.querySelector<HTMLElement>("[data-akc-form]");
+  const form = root.querySelector<HTMLElement>("[data-akc-form]"), text = isText(focused) && focused.dataset.typing ? focused : null;
   return {
     focus: focused ? signature(focused) : null,
-    typed: focused instanceof HTMLInputElement && /^(number|text)$/.test(focused.type) && focused.dataset.typing ? focused.value : null,
+    typed: text && text.value,
+    cursor: text && text.type !== "number" && text.selectionStart !== null ? [text.selectionStart, text.selectionEnd ?? text.selectionStart] : null,
     selected: focused instanceof HTMLInputElement && /^(number|text)$/.test(focused.type) && focused.value !== "" && document.getSelection()?.toString() === focused.value,
     scroll: [...root.querySelectorAll(SCROLLERS)].map((e) => e.scrollTop),
     openDetails: [...root.querySelectorAll("details")].map((d) => d.open),
@@ -57,7 +61,7 @@ export function restore(root: HTMLElement, s: Snapshot): void {
   if (target) {
     if (s.typed !== null) { (target as HTMLInputElement).value = s.typed; target.dataset.typing = "1"; }
     target.focus({ preventScroll: true });
-    if (s.selected) (target as HTMLInputElement).select();
+    if (s.selected) (target as HTMLInputElement).select(); else if (s.cursor) (target as HTMLInputElement).setSelectionRange(...s.cursor);
   }
   root.querySelectorAll(SCROLLERS).forEach((e, i) => { e.scrollTop = s.scroll[i] ?? 0; });
 }

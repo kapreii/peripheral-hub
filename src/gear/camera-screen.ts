@@ -51,7 +51,7 @@ export function createCameraScreen({ media, bridge, root, draw, say, problem, lo
   async function open(id: string) {
     const camera = cameras.find((c) => c.id === id); if (!camera) return; stop(); const mine = ++turn;
     view = { camera, state: "closed", error: null, controls: [], modes: [], sizes: [], rates: [], width: 0, height: 0, rate: 0, mirror: true, changed: false, kept: false }; draw();
-    const kept = await bridge?.get().catch(() => ({})) ?? {}; if (mine === turn && view && camera.name in kept) { view.kept = true; draw(); }
+    const kept = await bridge?.get().catch(() => ({})) ?? {}; if (mine === turn && view && Object.hasOwn(kept, camera.name)) { view.kept = true; draw(); }
   }
   function stop() { turn++; track?.stop(); track = null; if (video) { video.srcObject = null; video = null; } }
   function close() { stop(); view = null; }

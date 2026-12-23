@@ -35,7 +35,7 @@ describe("checking and installing", () => {
     expect(await make().u.check()).toEqual({ state: "available", version: "1.2.0", notes: "- faster" });
     expect(await make({ current: "1.2.0" }).u.check()).toEqual({ state: "current" });
     expect(await make({ getJson: async () => ({ status: 404, body: {} }) }).u.check()).toEqual({ state: "current" });
-    expect(await make({ getJson: async () => ({ status: 403, body: {} }) }).u.check()).toMatchObject({ state: "error", error: expect.stringMatching(/later/) });
+    expect(await make({ getJson: async () => ({ status: 500, body: {} }) }).u.check()).toMatchObject({ state: "error", error: expect.stringMatching(/later/) });
     expect(await make({ getJson: async () => { throw new Error("ENOTFOUND"); } }).u.check()).toMatchObject({ state: "error", error: expect.stringMatching(/connection/i) });
     expect(await make({ getJson: async () => ({ status: 200, body: release({ assets: [] }) }) }).u.check()).toMatchObject({ state: "error", error: expect.stringMatching(/github\.com/) });
   });
@@ -49,6 +49,19 @@ describe("checking and installing", () => {
       const { u, started, dir } = make({ download: async (_u, on) => on(bytes) });
       await u.check(); await expect(u.install(() => {})).rejects.toThrow(/damaged/); expect(started).toEqual([]); expect(readdirSync(dir)).toEqual([]);
     }
+  });
+  test("GitHub's limit for one internet connection is explained", async () => {
+    for (const status of [403, 429]) expect(await make({ getJson: async () => ({ status, body: {} }) }).u.check()).toMatchObject({ state: "error", error: expect.stringMatching(/an hour/) });
+  });
+  test("a download that stands still ends, and can be started again", async () => {
+    let calls = 0, stopped = false;
+    const { u, started } = make({ stallMs: 40, download: async (_url, on, signal) => { if (++calls === 1) { signal?.addEventListener("abort", () => { stopped = true; }); on(file.subarray(0, 5)); await new Promise(() => {}); } on(file); } });
+    await u.check(); await expect(u.install(() => {})).rejects.toThrow(/stopped arriving/); expect(stopped).toBe(true); expect(started).toEqual([]);
+    await u.install(() => {}); expect(started).toHaveLength(1);
+  });
+  test("a slow download that keeps coming is left alone", async () => {
+    const { u, started } = make({ stallMs: 40, download: async (_url, on) => { for (let i = 0; i < file.length; i++) { await new Promise((r) => setTimeout(r, 12)); await on(file.subarray(i, i + 1)); } } });
+    await u.check(); await u.install(() => {}); expect(started).toHaveLength(1);
   });
   test("nothing is installed without a check first, or twice at once", async () => {
     const { u, started } = make(); await expect(u.install(() => {})).rejects.toThrow();

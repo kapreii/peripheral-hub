@@ -227,10 +227,10 @@ function home(m: HubModel): string {
   const plain = (action: string, id: string, art: string, name: string, what: string) => `<button class="other gear" data-action="${action}" data-id="${esc(id)}">${art}<span><b>${esc(name)}</b><span class="small">${what}</span></span></button>`;
   return `${top("Your setup", { home: true, extra: m.webhid ? `<button data-action="rescan">Rescan devices</button>` : "" })}
 ${m.webhid ? "" : `<p class="warn">The hub can't reach USB devices from here. Close this window and start Peripheral Hub.exe.</p>`}
-<main class="tiles desk">
+<div class="tiles desk">
 ${otherKb ? tile("keyboard", onDesk(otherKb), keyboardArt(photo(otherKb.id)), "", otherKb) : tile("keyboard", kb, keyboardArt(kb ? photo("keyboard") : null), kbReading + kbFacts + (update ? `<span class="badge">Firmware update available</span>` : ""))}
 ${otherMouse ? tile("mouse", onDesk(otherMouse), mouseStill(photo(otherMouse.id)), "", otherMouse) : tile("mouse", mouse, mouseStill(mouse ? photo("mouse") : null), msReading || msFacts)}
-</main>
+</div>
 ${others.length || m.gear?.length || m.decks?.length || m.cameras?.length || m.pads?.length ? `<section class="others"><h2>Also plugged in</h2><div class="other-list">${(m.gear ?? []).map((g) => `<button class="other gear" data-action="open-sound" data-id="${esc(g.id)}">${gearIcon(g)}<span><b>${esc(gearName(g))}</b><span class="small">${gearFacts(g, m)}</span></span></button>`).join("")}${(m.decks ?? []).map((d) => plain("open-deck", d.id, NAV.deck, d.name, d.state === "busy" ? "In use by another program" : !d.deck.on ? "Not used by the hub yet" : `${d.deck.pages.length} page${d.deck.pages.length === 1 ? "" : "s"}`)).join("")}${(m.cameras ?? []).map((c) => plain("open-camera", c.id, NAV.camera, c.name, "Camera")).join("")}${(m.pads ?? []).map((p) => plain("open-pad", p.id, NAV.pad, padName(p), "Controller")).join("")}${others.map((o) => `<button class="other" data-action="open-other" data-id="${esc(o.id)}">${otherArt(o)}<span><b>${esc(fullName(o))}</b><span class="small">${o.kind === "mouse" ? "Mouse" : "Keyboard"}</span></span></button>`).join("")}</div></section>` : ""}
 ${(kb ?? otherKb) && (mouse ?? otherMouse) ? "" : `<p class="hint">The hub finds keyboards, mice, microphones, headsets, Stream Decks, cameras and controllers of any brand and detects them automatically when you plug one in.</p>`}`;
 }
@@ -291,7 +291,7 @@ ${groups.map((g) => `<section class="${g === "Lighting" ? "hue-mint" : "hue-lila
 
 /** Who made it: small, in the corner of every screen, in the theme's color. */
 const BY = `<a class="by" href="https://x.com/kkaprei" target="_blank" rel="noreferrer" title="kaprei on X (Twitter)" aria-label="kaprei on X (Twitter)"><i aria-hidden="true"></i></a>`;
-/** Only seen while the bar with "Your setup" is away (styles.css). */
+/** The way back, on every page but the first. */
 const BACK = `<button class="back" data-action="home" aria-label="Back to your setup" title="Back to your setup"><svg class="ico" viewBox="0 0 28 28" aria-hidden="true"><path d="M23 14H6M12.5 7L5.5 14l7 7"/></svg></button>`;
 function top(title: string, { extra = "", photo, home = false }: { extra?: string; photo?: PhotoView | null; home?: boolean } = {}): string {
   return `<header>${home ? "" : BACK}${photo ? thumb(photo) : ""}<h1>${esc(title)}</h1>${extra}${BY}</header>`;
@@ -402,5 +402,5 @@ export function render(m: HubModel): string {
     : m.view === "deck" && m.deck ? `${top(m.deck.deck.name)}${deckScreen(m.deck)}`
     : m.view === "pad" && m.pad ? `${top(padName(m.pad.controller))}${padScreen(m.pad)}`
     : home(m);
-  return `<div class="hub"><div class="frame">${rail(m)}${burger(m)}<div class="scrim" data-action="rail" aria-hidden="true"></div><div class="screen${m.fade ? " fade" : ""}" data-view="${m.view}">${body}</div></div></div>${m.message ? `<p class="toast${m.message.kind === "error" ? " bad" : ""}" role="${m.message.kind === "error" ? "alert" : "status"}">${esc(m.message.text)}</p>` : ""}`;
+  return `<div class="hub"><div class="frame">${rail(m)}${burger(m)}<div class="scrim" data-action="rail" aria-hidden="true"></div><main class="screen${m.fade ? " fade" : ""}" data-view="${m.view}">${body}</main></div></div>${m.message ? `<p class="toast${m.message.kind === "error" ? " bad" : ""}" role="${m.message.kind === "error" ? "alert" : "status"}">${esc(m.message.text)}</p>` : ""}`;
 }

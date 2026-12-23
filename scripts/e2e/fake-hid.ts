@@ -57,9 +57,11 @@ if (navigator.mediaDevices) { // Chrome's pretend microphone answers to the Yeti
 }
 
 // With ?gear: a webcam (Chrome's pretend one, under a real name), an Xbox controller and a DualSense.
+/** Set `__slow` to milliseconds, and sound devices and controllers take that long to answer. */
+const slow = () => new Promise<void>((r) => { const ms = (window as unknown as { __slow?: number }).__slow; if (ms) setTimeout(r, ms); else r(); });
 const padOf = (id: string, over: object = {}) => ({ id, index: 0, connected: true, mapping: "standard", axes: [0, 0, 0, 0], timestamp: 1, buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })), played: [] as unknown[], vibrationActuator: { effects: ["dual-rumble", "trigger-rumble"], playEffect(kind: string, o: object) { (window as unknown as { __played: unknown[] }).__played.push([kind, o]); return Promise.resolve("complete"); } }, ...over });
 const gamepads: ReturnType<typeof padOf>[] = [], senseHeard = new Set<(e: unknown) => void>(), senseSent: [number, number[]][] = [];
-const dualSense = { vendorId: 0x054c, productId: 0x0ce6, productName: "DualSense Wireless Controller", opened: false, collections: [{ usagePage: 1, usage: 5, outputReports: [{ reportId: 2 }], inputReports: [], featureReports: [] }], async open() { this.opened = true; }, async close() { this.opened = false; },
+const dualSense = { vendorId: 0x054c, productId: 0x0ce6, productName: "DualSense Wireless Controller", opened: false, collections: [{ usagePage: 1, usage: 5, outputReports: [{ reportId: 2 }], inputReports: [], featureReports: [] }], async open() { await slow(); this.opened = true; }, async close() { this.opened = false; },
   async sendReport(id: number, d: Uint8Array) { senseSent.push([id, [...d]]); }, async receiveFeatureReport() { return new DataView(new ArrayBuffer(41)); }, async sendFeatureReport() {}, addEventListener(_: string, f: (e: unknown) => void) { senseHeard.add(f); }, removeEventListener(_: string, f: (e: unknown) => void) { senseHeard.delete(f); } };
 Object.assign(window, { __gamepads: gamepads, __padOf: padOf, __played: [], __sense: { sent: senseSent, device: dualSense, say: (b: number[]) => { for (const f of senseHeard) f({ reportId: 1, data: new DataView(Uint8Array.from(b).buffer) }); } } });
 navigator.getGamepads = () => gamepads as never;
@@ -139,7 +141,7 @@ const device = {
     const b = new Uint8Array(data as ArrayBuffer);
     const param = b[3] | (b[4] << 8) | (b[5] << 16) | (b[6] << 24);
     const reply = await answer(b[2], param >>> 0);
-    setTimeout(() => { for (const fn of [...listeners]) fn({ reportId: 3, data: new DataView(reply.buffer) }); }, 2);
+    if (reply) setTimeout(() => { for (const fn of [...listeners]) fn({ reportId: 3, data: new DataView(reply.buffer) }); }, 2);
   },
   async sendReport(reportId: number, data: BufferSource) {
     if (!this.opened) throw new DOMException("The device must be opened first.", "InvalidStateError");
@@ -200,7 +202,7 @@ window.hub = {
       save: async (profile: unknown, over?: string) => { const p = JSON.parse(JSON.stringify(profile)) as { name: string }, e = { id: over ?? `s${all.length}${Date.now()}`, name: p.name, savedAt: Date.now(), profile: p }; all = [...all.filter((x) => x.id !== over), e]; return list(); } }; })(),
   sound: {
     list: async () => structuredClone(ends),
-    formats: async (_id, channels) => [44100, 48000].flatMap((rate) => [16, 24].map((bits) => ({ rate, bits, channels, float: false }))),
+    formats: async (_id, channels) => (await slow(), [44100, 48000].flatMap((rate) => [16, 24].map((bits) => ({ rate, bits, channels, float: false })))),
     change: async (id, change) => {
       soundCalls.push({ id, change }); const d = ends.find((e) => e.id === id); if (!d) return { devices: structuredClone(ends), error: "That device is not plugged in any more." };
       if ("channel" in change) d.channels[change.channel] = change.volume; else if ("volume" in change) { d.volume = change.volume; d.channels = d.channels.map(() => change.volume); d.db = change.volume ? 20 * Math.log10(change.volume) : -96; }
@@ -211,7 +213,7 @@ window.hub = {
   },
   filters: { get: async () => structuredClone(filterState), set: async (c) => { filterState = { ...filterState, ...structuredClone(c) }; if (!filterState.filters.on) filterState.state = null; else if (!filterState.state) { filterState.state = { state: "starting" }; setTimeout(() => { filterState.state = { state: "running" }; tellState(filterState.state); }, 300); } return structuredClone(filterState); }, onState: (run) => { tellState = run; }, onMeters: (run) => { tellMeters = run; } },
   decks: { list: async () => { await deckService.refresh(); return decksNow(); }, set: (id, d) => deckService.set(id, d), show: (id, p) => deckService.show(id, p), press: (id, k) => deckService.press(id, k), choose: async () => chosen.shift() ?? null, onChanged: (run) => { deckTell = run; },
-    setObs: async (c) => { if (c.password !== undefined) deckPassword = c.password; Object.assign(deckObs, deckPassword === "geheim42" ? { connected: true, error: null } : { connected: false, error: "OBS did not accept the password." }); deckTell(decksNow()); }, obsLists: async () => ({ scenes: ["Game", "Be right back"], inputs: ["Mic/Aux"] }) },
+    setObs: async (c) => { if (c.port !== undefined) (window as unknown as { __deck: { port?: number } }).__deck.port = c.port; if (c.password !== undefined) deckPassword = c.password; Object.assign(deckObs, deckPassword === "geheim42" ? { connected: true, error: null } : { connected: false, error: "OBS did not accept the password." }); deckTell(decksNow()); }, obsLists: async () => ({ scenes: ["Game", "Be right back"], inputs: ["Mic/Aux"] }) },
   cameras: { list: async () => (query.has("gear") ? [{ name: "HD Pro Webcam C920", usb: { vendorId: 0x046d, productId: 0x082d } }] : []), get: async () => structuredClone(keptCameras), set: async (name, v) => { if (v) keptCameras[name] = v; else delete keptCameras[name]; } },
   latestWootingFirmware: async () => ({ firmware: "2.14.0", wootility: "5.4.2", url: "https://wooting.io/wootility/changelogs/5.4.2", error: null }) as never,
   listDevices: async () => query.has("only") ? [] : [

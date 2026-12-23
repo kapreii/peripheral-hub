@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld("hub", {
   },
   look: ipcRenderer.sendSync("look:get"),
   settings: () => ipcRenderer.invoke("settings:get"),
+  journal: () => ipcRenderer.invoke("journal"),
   saveSettings: (change) => ipcRenderer.invoke("settings:save", change),
   checkUpdate: () => ipcRenderer.invoke("update:check"),
   installUpdate: () => ipcRenderer.invoke("update:install"),

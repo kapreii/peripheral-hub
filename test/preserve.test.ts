@@ -67,3 +67,11 @@ describe("PendingEdits: a value still being saved stays on screen through redraw
     expect(q<HTMLInputElement>('input[type="range"]').value).toBe("4");
   });
 });
+
+describe("text that is being typed while the page draws itself again", () => {
+  const form = `<input type="password" data-edit="deck-obs-password"><textarea data-edit="deck-text"></textarea><input type="text" data-edit="deck-title" value="old">`;
+  test.each(['input[type="password"]', "textarea", 'input[type="text"]'])("%s keeps it, and the cursor its place", (sel) => {
+    root.innerHTML = form; const e = q<HTMLInputElement>(sel); e.focus(); e.value = "half a word"; e.dataset.typing = "1"; e.setSelectionRange(4, 6); redraw(form);
+    const now = q<HTMLInputElement>(sel); expect(now).not.toBe(e); expect(document.activeElement).toBe(now); expect([now.value, now.selectionStart, now.selectionEnd]).toEqual(["half a word", 4, 6]);
+  });
+});

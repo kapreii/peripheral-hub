@@ -217,6 +217,8 @@ try {
   await pg.select('.ms-stage select[data-edit="photoColor"]', "Violet"); await pg.waitForFunction((b) => document.querySelector(".ms-stage img").src !== b, { timeout: 5000 }, was);
   check("the color can be changed on the mouse screen itself", (await val('.ms-stage select[data-edit="photoColor"]')) === "Violet"); await wait(300);
   await cog(); check("the settings also open from a device's screen, with the same color shown", (await val('select[data-edit="photoColor"][data-id="mouse"]')) === "Violet");
+  { await pg.evaluate(() => { void Promise.reject(new Error("something nobody caught")); window.hub.journal = async () => ["2026-12-23T10:00:00Z deck: gone"]; }); await wait(100); await click('[data-help] [data-action="copy-diag"]').catch(() => {}); await wait(200); const t = await pg.evaluate(() => document.querySelector("details.diag textarea")?.value ?? "");
+    check("diagnostics can be copied in Settings, with what went wrong unseen and what the program noted", /^Peripheral Hub/.test(t) && /something nobody caught/.test(t) && /deck: gone/.test(t) && /Sound:/.test(t), t.slice(0, 80)); errors.splice(0, errors.length, ...errors.filter((e) => !/nobody caught/.test(e))); }
   await uncog("open-mouse"); check("the bar leads straight back to the mouse", (await pg.$(".ms-stage")) !== null);
   // ---- the bar on the left
   const left = (sel) => pg.$eval(sel, (e) => Math.round(e.getBoundingClientRect().left)), shows = () => pg.$eval(".rail", (e) => getComputedStyle(e).visibility === "visible" && e.getBoundingClientRect().right > 50);
